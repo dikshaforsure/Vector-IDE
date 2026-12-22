@@ -23,11 +23,11 @@ const paymentSchema=new mongoose.Schema({
     type:String,
     default:"INR"
   },
-  razorpayOrderId:{
+  stripeSessionId:{
     type:String,
     required:true
   },
-  razorpayPaymentId:{
+  stripePaymentIntentId:{
     type:String,
     default:null
   },

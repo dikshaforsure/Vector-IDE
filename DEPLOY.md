@@ -13,12 +13,24 @@
    | `VITE_FIREBASE_API_KEY` | From `frontend/.env` |
    | `MONGODB_URI` | From any `backend/services/*/.env`. The database name at the end is replaced for each service. |
    | `OPENROUTER_API_KEY` | From `backend/services/ai/.env` |
-   | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Razorpay **test** keys |
+   | `STRIPE_SECRET_KEY` | Stripe **test** secret key (`sk_test_…`). Enter `none` to run without payments. |
+   | `STRIPE_WEBHOOK_SECRET` | Enter `none` for now, see [Payments](#payments) |
 
    `REDIS_URL` is filled in automatically. `serviceAccountKey.json` is not needed.
 4. In **Firebase → Authentication → Settings → Authorized domains**, add your `….onrender.com` domain. Google login fails without it.
 
 Render redeploys whenever the connected branch changes.
+
+## Payments
+
+Stripe does not offer open sign-up in India: [new accounts there are invite-only](https://support.stripe.com/questions/stripe-accounts-are-invite-only-in-india). Without a key the app works, but upgrading shows "Payments aren't available yet."
+
+1. In Stripe, copy the test secret key into `STRIPE_SECRET_KEY`.
+2. Add a webhook endpoint for `https://your-app.onrender.com/api/payment/webhook` with the events `checkout.session.completed` and `checkout.session.async_payment_succeeded`.
+3. Copy its signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`. Without it, customers who close the tab before returning to the app don't get their credits.
+4. Test with card `4242 4242 4242 4242`, any future date and any CVC.
+
+To test locally, put both variables in `backend/services/payment/.env`.
 
 ## Limits of the free plan
 
@@ -30,7 +42,7 @@ Render redeploys whenever the connected branch changes.
 
 ```sh
 docker build --build-arg VITE_FIREBASE_API_KEY=your-key -t vector-ide .
-docker run --rm -p 10000:10000 -e MONGODB_URI=... -e REDIS_URL=... -e OPENROUTER_API_KEY=... -e RAZORPAY_KEY_ID=... -e RAZORPAY_KEY_SECRET=... vector-ide
+docker run --rm -p 10000:10000 -e MONGODB_URI=... -e REDIS_URL=... -e OPENROUTER_API_KEY=... vector-ide
 ```
 
 Login cookies need HTTPS. Browsers make an exception for `http://localhost`, though Safari may not.

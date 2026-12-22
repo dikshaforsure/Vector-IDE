@@ -1,8 +1,11 @@
 import { ArrowLeft, Check, Crown, Currency, Sparkles, Zap } from 'lucide-react';
-import React from 'react'
-import { useNavigate } from 'react-router-dom';
+import React, { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import { motion } from "motion/react"
 import { createPayment, verifyPayment } from '../features/payment';
+import { me } from '../features/me';
+import { setUserData } from '../redux/userSlice';
 const plans = [
     {
         key: "free",
@@ -67,35 +70,44 @@ const plans = [
 
 function Plan() {
     const navigate = useNavigate()
+    const dispatch = useDispatch()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const sessionId = searchParams.get("session_id")
+    const [busyPlan, setBusyPlan] = useState(null)
+    const [notice, setNotice] = useState(() => {
+        if (sessionId) return { text: "Confirming your payment…" }
+        if (searchParams.get("cancelled")) return { text: "Payment cancelled. You haven't been charged." }
+        return null
+    })
+
+    // Stripe sends the customer back here with the session ID after paying.
+    useEffect(() => {
+        if (!sessionId) return
+        const confirm = async () => {
+            const data = await verifyPayment(sessionId)
+            if (data.error) return setNotice({ text: data.error, error: true })
+            if (data.status !== "paid") {
+                return setNotice({ text: "Your payment is still processing. Your credits will be added when it completes." })
+            }
+            const user = await me()
+            if (user) dispatch(setUserData(user))
+            setNotice({ text: "Payment complete. Your credits have been added." })
+            setSearchParams({}, { replace: true })
+        }
+        confirm()
+    }, [sessionId])
 
     const handlePayment = async (plan) => {
-        try {
-            if (plan.key == "free" || plan.current) return;
-            const data = await createPayment(plan.key)
-            console.log(data)
-            const options = {
-                key: data.key_id,
-                amount: data.order.amount,
-                currency: data.order.currency || "INR",
-                name: "Vector-IDE",
-                description: `Plan ${plan.name}`,
-                order_id: data.order.id,
-                handler: async (response) => {
-                    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response
-                    const data = await verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_signature })
-                    console.log(data)
-                },
-                theme: {
-                    color:
-                        "#4f46e5",
-                },
-
-            }
-            const razorpay = new window.Razorpay(options)
-            razorpay.open()
-        } catch (error) {
-            console.log(error)
+        if (plan.key == "free" || plan.current || busyPlan) return;
+        setBusyPlan(plan.key)
+        setNotice(null)
+        const data = await createPayment(plan.key)
+        if (data.url) {
+            window.location.assign(data.url)
+            return
         }
+        setNotice({ text: data.error, error: true })
+        setBusyPlan(null)
     }
     return (
         <div className='min-h-screen bg-slate-50 px-5 py-8 text-slate-900 dark:bg-[#07070c] dark:text-white'>
@@ -171,6 +183,17 @@ function Plan() {
                         you need to build and iterate faster.
                     </p>
                 </div>
+                {notice && (
+                    <p
+                        role={notice.error ? "alert" : "status"}
+                        className={`mx-auto mb-8 max-w-2xl rounded-lg border px-4 py-3 text-center text-sm ${notice.error
+                            ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                            : "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:text-indigo-200"
+                            }`}
+                    >
+                        {notice.text}
+                    </p>
+                )}
                 <div className='grid gap-5 md:grid-cols-3'>
                     {plans.map((plan, index) => {
                         const Icon = plan.icon
@@ -286,6 +309,7 @@ function Plan() {
 
                                 <button
                                     onClick={() => handlePayment(plan)}
+                                    disabled={Boolean(busyPlan)}
                                     className={`
                     mt-5
                     w-full
@@ -318,7 +342,7 @@ function Plan() {
                           dark:text-slate-900
                         `
                                         }
-                  `}>   {plan.button}
+                  `}>   {busyPlan === plan.key ? "Opening checkout…" : plan.button}
 
                                 </button>
 

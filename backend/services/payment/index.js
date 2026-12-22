@@ -3,12 +3,15 @@ import dns from "dns"
 import express from "express"
 import { connectDb } from "./config/db.js"
 import router from "./routes/payment.route.js"
+import { webhook } from "./controllers/payment.controllers.js"
 
 // Some local networks cannot resolve MongoDB SRV records, so use public DNS in development.
 if (process.env.NODE_ENV !== "production") dns.setServers(["8.8.8.8", "8.8.4.4"]);
 const port =process.env.PORT || 8006
 
 const app=express()
+// Stripe signs the exact bytes it sends, so this route must run before JSON parsing.
+app.post("/webhook",express.raw({type:"application/json"}),webhook)
 app.use(express.json())
 app.use("/",router)
 app.get("/",(req,res)=>{

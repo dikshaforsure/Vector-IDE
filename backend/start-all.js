@@ -9,7 +9,7 @@ const env = process.env
 // Used while building the image, to save Node's compiled code for faster starts.
 const warmup = process.argv.includes("--warmup")
 
-const required = ["MONGODB_URI", "REDIS_URL", "OPENROUTER_API_KEY", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"]
+const required = ["MONGODB_URI", "REDIS_URL", "OPENROUTER_API_KEY"]
 const missing = required.filter((name) => !env[name])
 if (missing.length) {
     console.error(`Missing environment variables: ${missing.join(", ")}`)
@@ -24,6 +24,8 @@ const database = (name) => {
 }
 const pick = (...names) => Object.fromEntries(names.filter((name) => env[name]).map((name) => [name, env[name]]))
 const local = (port) => `http://127.0.0.1:${port}`
+// Where Stripe sends customers back to. Render sets RENDER_EXTERNAL_URL.
+const appUrl = env.FRONTEND_URL || env.RENDER_EXTERNAL_URL || `http://localhost:${env.PORT || 10000}`
 const internal = (port, settings) => ({ HOST: "127.0.0.1", PORT: String(port), ...settings })
 
 // Read by the bundles, see build.js. Each service only gets the settings it needs.
@@ -38,7 +40,7 @@ globalThis.serviceEnv = {
     project: internal(8002, { MONGODB_URI: database("project"), ...pick("REDIS_URL") }),
     file: internal(8003, { MONGODB_URI: database("file") }),
     ai: internal(8004, { AUTH_SERVICE: local(8001), FILE_SERVICE_URL: local(8003), ...pick("OPENROUTER_API_KEY") }),
-    payment: internal(8006, { MONGODB_URI: database("payment"), AUTH_SERVICE: local(8001), ...pick("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET") }),
+    payment: internal(8006, { MONGODB_URI: database("payment"), AUTH_SERVICE: local(8001), APP_URL: appUrl, ...pick("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET") }),
 }
 
 process.on("SIGTERM", () => process.exit(0))

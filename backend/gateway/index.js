@@ -55,6 +55,8 @@ app.get("/api/auth/logout", proxy(services.auth, { proxyReqPathResolver: () => "
 app.use("/api/project", protect, proxyWithHeader(services.project))
 app.use("/api/file", protect, proxyWithHeader(services.file))
 app.use("/api/ai", protect, proxyWithHeader(services.ai))
+// Stripe has no login session; the payment service checks its signature instead.
+app.post("/api/payment/webhook", proxy(services.payment, { proxyReqPathResolver: () => "/webhook" }))
 app.use("/api/payment", protect, proxyWithHeader(services.payment))
 app.get("/api/me", protect, getCurrentUser)
 app.use("/api", (req, res) => res.status(404).json({ message: "not found" }))

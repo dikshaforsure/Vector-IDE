@@ -31,7 +31,7 @@ RUN mkdir /app/cache && chown node /app/cache
 USER node
 ENV NODE_ENV=production NODE_COMPILE_CACHE=/app/cache
 # Placeholder settings: this only loads the code once so that later starts are faster.
-RUN MONGODB_URI=mongodb://127.0.0.1:1 REDIS_URL=redis://127.0.0.1:1 OPENROUTER_API_KEY=x RAZORPAY_KEY_ID=x RAZORPAY_KEY_SECRET=x \
+RUN MONGODB_URI=mongodb://127.0.0.1:1 REDIS_URL=redis://127.0.0.1:1 OPENROUTER_API_KEY=x \
     node start-all.js --warmup
 EXPOSE 10000
 CMD ["node", "start-all.js"]

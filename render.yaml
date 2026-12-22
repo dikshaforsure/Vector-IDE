@@ -22,9 +22,9 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
-      - key: RAZORPAY_KEY_ID
+      - key: STRIPE_SECRET_KEY
         sync: false
-      - key: RAZORPAY_KEY_SECRET
+      - key: STRIPE_WEBHOOK_SECRET
         sync: false
 
   - type: keyvalue
