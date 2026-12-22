@@ -64,7 +64,7 @@ function ActivityIcon({ icon: Icon, label, active, onClick }) {
 }
 
 
-function ActivityBar({showAiChat,showExplorer,showTerminal,setShowAiChat,setShowExplorer,setShowTerminal}) {
+function ActivityBar({terminalEnabled,showAiChat,showExplorer,showTerminal,setShowAiChat,setShowExplorer,setShowTerminal}) {
    
     return (
         <div className='flex w-14 shrink-0 flex-col items-center gap-2 border-r border-white/[0.06] bg-[#111113]/90 py-3'>
@@ -82,7 +82,7 @@ function ActivityBar({showAiChat,showExplorer,showTerminal,setShowAiChat,setShow
                 onClick={() => setShowAiChat(v => !v)}
             />
 
-            <div className='mt-auto flex flex-col items-center gap-2'>
+            {terminalEnabled && <div className='mt-auto flex flex-col items-center gap-2'>
                 <div className='mb-1 h-px w-6 bg-white/[0.06]' />
                 <ActivityIcon
                 icon={SquareTerminal}
@@ -90,7 +90,7 @@ function ActivityBar({showAiChat,showExplorer,showTerminal,setShowAiChat,setShow
                 active={showTerminal}
                 onClick={() => setShowTerminal(v => !v)}
             />
-            </div>
+            </div>}
 
         </div>
     )

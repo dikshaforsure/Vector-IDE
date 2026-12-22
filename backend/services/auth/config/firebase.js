@@ -1,8 +1,6 @@
-import { cert, initializeApp } from "firebase-admin";
-import serviceAccount from "../serviceAccountKey.json" with {type:"json"}
+import { initializeApp } from "firebase-admin/app"
 
-export const app=initializeApp(
-    {
-        credential:cert(serviceAccount)
-    }
-)
+// Verifying ID tokens only needs the project ID, so no service account key is required.
+export const app=initializeApp({
+    projectId:process.env.FIREBASE_PROJECT_ID || "vector-ide"
+})

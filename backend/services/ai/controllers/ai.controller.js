@@ -47,13 +47,22 @@ export const chat = async (req, res) => {
             })
         }
 
-        if (!message) {
+        if (typeof message !== "string" || !message.trim()) {
             return res.status(400).json({
                 message: "message not found"
             })
         }
 
 
+
+        try {
+            await deductCredits({ userId, amount: 10 })
+        } catch (error) {
+            const insufficient = error.response?.status === 402
+            return res.status(insufficient ? 402 : 502).json({
+                message: insufficient ? "You don't have enough credits." : "Couldn't check your credits. Try again."
+            })
+        }
 
         res.setHeader(
             "Content-Type",
@@ -63,11 +72,6 @@ export const chat = async (req, res) => {
         res.setHeader(
             "Cache-Control",
             "no-cache, no-transform"
-        );
-
-        res.setHeader(
-            "Connection",
-            "keep-alive"
         );
 
         res.setHeader(
@@ -105,8 +109,6 @@ export const chat = async (req, res) => {
                 recursionLimit: 40
             }
         )
-
-        await deductCredits({userId,amount:10})
 
 
         let finalMessage = ""

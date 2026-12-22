@@ -1,8 +1,10 @@
+import "dotenv/config"
+import dns from "dns"
 import express from "express"
-import dotenv from "dotenv"
 import { connectDb } from "./config/db.js"
 import router from "./routes/project.route.js"
-dotenv.config()
+// Some local networks cannot resolve MongoDB SRV records, so use public DNS in development.
+if (process.env.NODE_ENV !== "production") dns.setServers(["8.8.8.8", "8.8.4.4"]);
 const port =process.env.PORT || 8002
 
 const app=express()
@@ -12,7 +14,7 @@ app.get("/",(req,res)=>{
   res.json({"message":"hello from project service"})
 })
 
-app.listen(port,()=>{
+app.listen(port,process.env.HOST || "0.0.0.0",()=>{
     connectDb()
     console.log(`project service started at ${port}`)
 })

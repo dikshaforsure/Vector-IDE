@@ -16,6 +16,9 @@ import Editor from '../components/Editor'
 import BottomPanel from '../components/BottomPanel'
 import AiChat from '../components/AiChat'
 
+// Without a terminal service (as on Render) the terminal is hidden.
+const terminalEnabled = Boolean(import.meta.env.VITE_TERMINAL_SERVICE_URL)
+
 function ProjectPage() {
   const { id } = useParams()
   const [showExplorer, setShowExplorer] = useState(true)
@@ -64,6 +67,7 @@ function ProjectPage() {
           <ActivityBar
             showAiChat={showAiChat}
             showExplorer={showExplorer}
+            terminalEnabled={terminalEnabled}
             showTerminal={showBottomPanel}
             setShowAiChat={setShowAiChat}
             setShowExplorer={setShowExplorer}
@@ -198,7 +202,7 @@ function ProjectPage() {
 
 
           <AnimatePresence>
-            {showBottomPanel && (
+            {terminalEnabled && showBottomPanel && (
               <div className='max-h-[45vh] md:max-h-none'>
                 <BottomPanel
                   projectId={id}
@@ -262,7 +266,7 @@ function ProjectPage() {
 
         </button>
 
-        <button
+        {terminalEnabled && <button
          onClick={() => {
             setShowBottomPanel(v=>!v)
           }}
@@ -272,7 +276,7 @@ function ProjectPage() {
         >
          <TerminalSquare size={18}/>
          Terminal
-        </button>
+        </button>}
       </div>
 
     </div>

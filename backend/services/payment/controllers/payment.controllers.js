@@ -71,12 +71,13 @@ export const verify = async (req, res) => {
             return res.status(400).json({ "message": "userid is not found" })
         }
         const {razorpay_order_id,razorpay_payment_id,razorpay_signature}=req.body
-        if(!razorpay_order_id || !razorpay_payment_id || !razorpay_signature){
+        if([razorpay_order_id,razorpay_payment_id,razorpay_signature].some((value)=>typeof value!=="string" || !value)){
              return res.status(400).json({ message:"razorpay_order_id,razorpay_payment_id,razorpay_signature not found" })
         }
 
         const payment=await Payment.findOne({
-            razorpayOrderId:razorpay_order_id
+            razorpayOrderId:razorpay_order_id,
+            userId
         })
 
         if(!payment){
@@ -88,20 +89,27 @@ export const verify = async (req, res) => {
         }
 
         const generatedSignature=crypto.createHmac("sha256",process.env.RAZORPAY_KEY_SECRET).update(`${razorpay_order_id}|${razorpay_payment_id}`).digest("hex")
-        console.log("gensig",generatedSignature)
-        console.log("razsig",razorpay_signature)
-        if( generatedSignature !==  razorpay_signature
-){
-            payment.status="failed"
-            await payment.save()
+        const expected=Buffer.from(generatedSignature)
+        const received=Buffer.from(razorpay_signature)
+        if(expected.length!==received.length || !crypto.timingSafeEqual(expected,received)){
             return res.status(400).json({ "message": "invaild payment signature" })
         }
 
-        payment.status="paid"
-        payment.razorpayPaymentId=razorpay_payment_id
-        await payment.save()
-        
+        // Claim the payment first so two simultaneous requests cannot add credits twice.
+        const claimed=await Payment.findOneAndUpdate(
+            {_id:payment._id,status:{$ne:"paid"}},
+            {status:"paid",razorpayPaymentId:razorpay_payment_id}
+        )
+        if(!claimed){
+            return res.status(400).json({ "message": "payment is already Verified" })
+        }
+
         const data=await addCredits({userId,credits:payment.credits})
+        if(!data){
+            // Release the claim so verification can be retried.
+            await Payment.updateOne({_id:payment._id},{status:"created"})
+            return res.status(502).json({ message:"payment received but credits could not be added, please retry" })
+        }
 
        return res.status(200).json({
            message:"payment verified"

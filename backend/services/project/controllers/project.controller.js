@@ -59,8 +59,9 @@ export const getProjects=async (req,res) => {
 export const getProjectById=async (req,res) => {
     try {
       const {id}=req.params
+      const userId=req.headers["x-user-id"]
 
-      const project=await Project.findById(id);
+      const project=await Project.findOne({_id:id,owner:userId});
       if(!project){
         return res.status(404).json({message:"project not found"})
       }
@@ -106,17 +107,15 @@ export const toggleStar=async (req,res) => {
      
       const {id}=req.params
        const userId=req.headers["x-user-id"]
-      const project=await Project.findById(id)
+      const project=await Project.findOne({_id:id,owner:userId})
       if(!project){
         return res.status(404).json({message:"project not found"})
       }
       project.starred=!project.starred
       await project.save()
-      const key=`starred-projects-${userId}`
-      await redis.del(key)
-      await redis.del(`projects-${userId}`)
+      await redis.del(`starred-projects-${userId}`,`projects-${userId}`)
 
-      return res.status(200).json(projects)
+      return res.status(200).json(project)
 
     } catch (error) {
         return res.status(500).json({message:`toggle star error ${error}`})
@@ -129,13 +128,13 @@ export const deleteProject=async (req,res) => {
    try {
   
       const {id}=req.params
-      const project=await Project.findByIdAndDelete(id)
+      const userId=req.headers["x-user-id"]
+      const project=await Project.findOneAndDelete({_id:id,owner:userId})
       if(!project){
         return res.status(404).json({message:"project not found"})
       }
      
-      const key=`projects-${userId}`
-      await redis.del(key)
+      await redis.del(`starred-projects-${userId}`,`projects-${userId}`)
 
       return res.status(200).json(project)
 

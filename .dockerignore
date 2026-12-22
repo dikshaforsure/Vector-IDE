@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/serviceAccountKey.json
+**/*-service-account.json
+**/*.pem
+**/*.key
+backend/services/terminal

@@ -1,11 +1,22 @@
 import File from "../models/file.model.js"
 import { buildTree } from "../utils/buildTree.js"
 
+// Rejects objects, which MongoDB would treat as query operators.
+const isText=(...values)=>values.every((value)=>typeof value==="string" && value)
+
+const ownsFolder=({parentId,projectId,userId})=>File.exists({
+    _id:parentId,
+    projectId,
+    owner:userId,
+    type:"folder",
+    isDeleted:false
+})
+
 export const createRootFolder=async (req,res)=>{
     try {
         const {projectId,projectName}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !projectName){
+        if(!isText(projectId,projectName)){
             return res.status(400).json({message:"projectId and name is required!"})
         }
        
@@ -38,8 +49,12 @@ export const createFolder= async (req,res)=>{
     try {
         const {projectId,name,parentId}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !name || !parentId){
+        if(!isText(projectId,name,parentId)){
             return res.status(400).json({message:"projectId,parentId and name are required!"})
+        }
+
+        if(!await ownsFolder({parentId,projectId,userId})){
+            return res.status(404).json({message:"parent folder not found"})
         }
        
         const exist=await File.findOne({
@@ -72,8 +87,12 @@ export const createFile= async (req,res)=>{
     try {
         const {projectId,name,parentId,content="",language="plaintext"}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !name || !parentId){
+        if(!isText(projectId,name,parentId)){
             return res.status(400).json({message:"projectId,parentId and name are required!"})
+        }
+
+        if(!await ownsFolder({parentId,projectId,userId})){
+            return res.status(404).json({message:"parent folder not found"})
         }
        
         const exist=await File.findOne({
@@ -127,7 +146,7 @@ export const updateFile=async (req,res)=>{
 
         if(name){
             file.name=name
-            const extension=name.includes(".")?name.split(".").pop():""
+            file.extension=name.includes(".")?name.split(".").pop():""
         }
 
         if(content!==undefined){
@@ -150,9 +169,17 @@ export const deleteFile=async (req,res)=>{
 
         const userId=req.headers["x-user-id"]
         
-        const file=await File.findByIdAndUpdate(req.params.id,{
+        const file=await File.findOneAndUpdate({
+            _id:req.params.id,
+            owner:userId,
+            isDeleted:false
+        },{
             isDeleted:true
         })
+
+        if(!file){
+            return res.status(404).json({message:"file not found"})
+        }
 
        
         return res.status(200).json(file)
