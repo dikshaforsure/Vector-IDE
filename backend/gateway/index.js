@@ -10,6 +10,9 @@ import path from "path"
 import { protect } from "./middleware/protect.js"
 import { getCurrentUser } from "./controllers/user.controller.js"
 import { proxyWithHeader } from "./utils/proxyWithHeader.js"
+import { aiLimit, apiLimit, loginLimit } from "./middleware/limits.js"
+import { securityHeaders } from "./middleware/securityHeaders.js"
+import { errorHandler } from "../shared/http/errors.js"
 
 const port = process.env.PORT || 8000
 const services = {
@@ -24,6 +27,7 @@ const terminalService = process.env.TERMINAL_SERVICE
 
 const app = express()
 app.disable("x-powered-by")
+app.use(securityHeaders)
 app.use(cors({
     origin: process.env.FRONTEND_URL || false,
     credentials: true
@@ -50,14 +54,14 @@ app.use((req, res, next) => {
 })
 
 // Only login and logout are public. The auth service's credit routes are internal.
-app.post("/api/auth/login", proxy(services.auth, { proxyReqPathResolver: () => "/login" }))
-app.get("/api/auth/logout", proxy(services.auth, { proxyReqPathResolver: () => "/logout" }))
-app.use("/api/project", protect, proxyWithHeader(services.project))
-app.use("/api/file", protect, proxyWithHeader(services.file))
-app.use("/api/ai", protect, proxyWithHeader(services.ai))
+app.post("/api/auth/login", loginLimit, proxy(services.auth, { proxyReqPathResolver: () => "/login" }))
+app.post("/api/auth/logout", proxy(services.auth, { proxyReqPathResolver: () => "/logout" }))
+app.use("/api/project", protect, apiLimit, proxyWithHeader(services.project))
+app.use("/api/file", protect, apiLimit, proxyWithHeader(services.file))
+app.use("/api/ai", protect, aiLimit, proxyWithHeader(services.ai))
 // Stripe has no login session; the payment service checks its signature instead.
 app.post("/api/payment/webhook", proxy(services.payment, { proxyReqPathResolver: () => "/webhook" }))
-app.use("/api/payment", protect, proxyWithHeader(services.payment))
+app.use("/api/payment", protect, apiLimit, proxyWithHeader(services.payment))
 app.get("/api/me", protect, getCurrentUser)
 app.use("/api", (req, res) => res.status(404).json({ message: "not found" }))
 
@@ -91,6 +95,8 @@ if (process.env.FRONTEND_DIST) {
         res.json({ "message": "hello from gateway" })
     })
 }
+
+app.use(errorHandler)
 
 server.listen(port, "0.0.0.0", () => {
     console.log(`gateway started at ${port}`)

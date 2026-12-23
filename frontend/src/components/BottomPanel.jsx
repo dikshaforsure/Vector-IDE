@@ -1,4 +1,3 @@
-import React from 'react'
 import { motion } from "motion/react"
 import { TerminalSquare, X } from 'lucide-react'
 import Terminal from './Terminal'

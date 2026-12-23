@@ -1,10 +1,10 @@
 import { ChatOpenRouter } from "@langchain/openrouter";
 
 const llm = new ChatOpenRouter({
-  model: "deepseek/deepseek-chat",
+  model: process.env.AI_MODEL || "deepseek/deepseek-chat",
   temperature: 0,
-  maxTokens: 1024,
-  // other params...
+  // A whole file is written in one reply, so a low limit cuts files off halfway.
+  maxTokens: Number(process.env.AI_MAX_TOKENS) || 4096,
 });
 
 export default llm

@@ -1,3 +1,4 @@
+import { fail } from "../../../shared/http/errors.js"
 import { app } from "../config/firebase.js"
 import { getAuth } from "firebase-admin/auth"
 import User from "../models/user.model.js"
@@ -20,11 +21,17 @@ const sessionData = (user) => JSON.stringify({
   credits: user.credits
 })
 
-const refreshSession = async (user) => {
-  const sessionId = await redis.get(`user-session-${user._id}`)
-  if (!sessionId) return
-  // XX: never recreate a session the user already logged out of.
-  await redis.set(`session-${sessionId}`, sessionData(user), "EX", SESSION_SECONDS, "XX")
+const sessionKey = (sessionId) => `session:${sessionId}`
+const userSessionsKey = (userId) => `user-sessions:${userId}`
+
+// Updates the copy of the user held by every device they are logged in on.
+const refreshSessions = async (user) => {
+  const sessionIds = await redis.smembers(userSessionsKey(user._id))
+  await Promise.all(sessionIds.map(async (sessionId) => {
+    // XX: never recreate a session that expired or was logged out.
+    const updated = await redis.set(sessionKey(sessionId), sessionData(user), "KEEPTTL", "XX")
+    if (!updated) await redis.srem(userSessionsKey(user._id), sessionId)
+  }))
 }
 
 const validAmount = (value) => Number.isInteger(value) && value > 0
@@ -43,6 +50,10 @@ export const login = async (req, res) => {
     return res.status(401).json({ message: "invalid login token" })
   }
 
+  if (!decoded.email) {
+    return res.status(400).json({ message: "Your account needs an email address." })
+  }
+
   try {
     let user = await User.findOne({
       firebaseUid: decoded.uid
@@ -58,13 +69,14 @@ export const login = async (req, res) => {
     }
 
     const sessionId = crypto.randomUUID()
-    await redis.set(`user-session-${user._id}`, sessionId, "EX", SESSION_SECONDS)
-    await redis.set(`session-${sessionId}`, sessionData(user), "EX", SESSION_SECONDS)
+    await redis.set(sessionKey(sessionId), sessionData(user), "EX", SESSION_SECONDS)
+    await redis.sadd(userSessionsKey(user._id), sessionId)
+    await redis.expire(userSessionsKey(user._id), SESSION_SECONDS)
 
     res.cookie("session", sessionId, { ...cookieOptions(), maxAge: SESSION_SECONDS * 1000 })
     return res.status(200).json(user)
   } catch (error) {
-    return res.status(500).json({ message: `login error ${error}` })
+    return fail(res,"login error",error)
   }
 }
 
@@ -72,13 +84,13 @@ export const logout = async (req, res) => {
   try {
     const sessionId = req.cookies?.session
     if (sessionId) {
-      await redis.del(`session-${sessionId}`)
+      await redis.del(sessionKey(sessionId))
     }
     res.clearCookie("session", cookieOptions())
     return res.status(200).json({ message: "Logout successfully" })
 
   } catch (error) {
-    return res.status(500).json({ message: `logout error ${error}` })
+    return fail(res,"logout error",error)
   }
 }
 
@@ -99,10 +111,11 @@ export const deductCredits = async (req, res) => {
     if (!user) {
       return res.status(402).json({ message: "insufficient credits" })
     }
-    await refreshSession(user)
+    // The credits are already spent; a stale session must not fail the request.
+    await refreshSessions(user).catch((error) => console.error("session refresh failed", error.message))
     return res.status(200).json({ credits: user.credits })
   } catch (error) {
-    return res.status(500).json({ message: `deduct credits ${error}` })
+    return fail(res,"deduct credits",error)
   }
 }
 
@@ -119,9 +132,9 @@ export const addCredits = async (req, res) => {
       return res.status(404).json({ message: "user not found" })
     }
   } catch (error) {
-    return res.status(500).json({ message: `add credits ${error}` })
+    return fail(res,"add credits",error)
   }
   // The credits are saved; a stale session must not make the caller retry.
-  await refreshSession(user).catch((error) => console.log("session refresh failed", error.message))
+  await refreshSessions(user).catch((error) => console.log("session refresh failed", error.message))
   return res.status(200).json({ credits: user.credits })
 }

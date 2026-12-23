@@ -1,7 +1,11 @@
 import { Bot, FileMinus, FilePen, FilePlus2, FolderPlus, Loader2, Send, Sparkles, User } from 'lucide-react'
-import React, { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useDispatch } from 'react-redux'
 import { AnimatePresence, motion } from "motion/react"
 import { serverUrl } from '../utils/axios'
+import { emit } from '../utils/events'
+import { me } from '../features/me'
+import { setUserData } from '../redux/userSlice'
 
 const TOOL_META = {
     folder_created: { icon: FolderPlus, color: "text-sky-400", label: "Created folder" },
@@ -33,154 +37,81 @@ const ToolBadge = ({ toolType, detail }) => {
 
 
 
-function AiChat({ projectId, history = [], reloadTree }) {
+// Reads the server's event stream and calls onEvent for each complete event.
+const readEvents = async (body, onEvent) => {
+    const reader = body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    while (true) {
+        const { value, done } = await reader.read()
+        if (done) return
+        buffer += decoder.decode(value, { stream: true })
+        const events = buffer.split("\n\n")
+        // The last piece may be cut off, so keep it for the next chunk.
+        buffer = events.pop()
+        for (const event of events) {
+            const type = /^event:(.*)$/m.exec(event)?.[1].trim()
+            const data = /^data:(.*)$/m.exec(event)?.[1]
+            if (type && data) onEvent(type, JSON.parse(data))
+        }
+    }
+}
+
+function AiChat({ projectId, reloadTree }) {
     const [messages, setMessages] = useState([])
     const [message, setMessage] = useState("")
-    const [loading,setLoading]=useState(false)
-    const onEvent = async (toolType, data) => {
-        if (toolType == "file_created") {
-            reloadTree()
-            setMessages((prev) => [...prev, { role: "tool", toolType: "file_created", detail: data.file?.name }])
+    const [loading, setLoading] = useState(false)
+    const request = useRef(null)
+    const end = useRef(null)
+    const dispatch = useDispatch()
 
-        }
-        if (toolType == "file_updated") {
-            reloadTree()
-            setMessages((prev) => [...prev, { role: "tool", toolType: "file_updated", detail: data.file?.name }])
-        }
-        if (toolType == "file_deleted") {
-            reloadTree()
-            setMessages((prev) => [...prev, { role: "tool", toolType: "file_deleted", detail: data.file?.name }])
-        }
-        if (toolType == "folder_created") {
-            reloadTree()
-            setMessages((prev) => [...prev, { role: "tool", toolType: "folder_created", detail: data.folder?.name }])
-        }
+    const add = (item) => setMessages((prev) => [...prev, { id: crypto.randomUUID(), ...item }])
 
-        if (toolType == "message") {
+    useEffect(() => { end.current?.scrollIntoView({ block: "end" }) }, [messages, loading])
+    // Leaving the page also stops the AI on the server.
+    useEffect(() => () => request.current?.abort(), [])
+
+    const onEvent = (type, data) => {
+        if (TOOL_META[type]) {
             reloadTree()
-            const content = data?.content;
-            if (!content) return;
-            setMessages((prev) => {
-                let copy = [...prev]
-                let last = copy[copy.length - 1]
-                if (last?.role == "assistant") {
-                    copy[copy.length - 1] = { ...last, content }
-                } else {
-                    copy.push({ role: "assistant", content })
-                }
-
-                return copy
-            })
-            return;
+            add({ role: "tool", toolType: type, detail: (data.file || data.folder)?.name })
         }
-
-        if (toolType == "error") {
-            throw new Error(data.message || "Ai error")
-        }
-
+        if (type === "message") add({ role: "assistant", content: data.content })
+        if (type === "error") add({ role: "assistant", content: data.message, error: true })
     }
+
     const handleChat = async () => {
+        const text = message.trim()
+        if (!text || loading) return
+        const history = messages
+            .filter((item) => item.role !== "tool" && !item.error)
+            .map(({ role, content }) => ({ role, content }))
+        add({ role: "user", content: text })
+        setMessage("")
         setLoading(true)
+        request.current = new AbortController()
         try {
-            setMessages((prev)=>[...prev,{role:"user",content:message}])
-            let msg=message
-            setMessage("")
-            history=messages
             const response = await fetch(`${serverUrl}/api/ai/chat`, {
                 method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Accept: "text/event-stream"
-                },
-                credentials: 'include',
-                body: JSON.stringify({
-                    projectId,
-                    message:msg,
-                    history
-                })
+                headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+                credentials: "include",
+                body: JSON.stringify({ projectId, message: text, history }),
+                signal: request.current.signal
             })
-
-           
-
+            if (response.status === 401) return emit("logged-out")
             if (!response.ok) {
-                let msg = "Ai Request Failed"
-                try {
-                    const data = await response.json()
-                    msg = data?.message || msg
-                } catch { }
-
-                throw new Error(msg)
+                const data = await response.json().catch(() => null)
+                throw new Error(data?.message || "The AI request failed. Try again.")
             }
-
-            if (!response.body) {
-                throw new Error("AI streaming is not supported.")
-            }
-
-            const reader = response.body.getReader()
-            const decoder = new TextDecoder()
-            let buffer = ""
-
-            try {
-                while (true) {
-                    const { value, done } = await reader.read()
-                    if (done) {
-                        break;
-                    }
-                    buffer += decoder.decode(value, { stream: true })
-                    const events = buffer.split("\n\n");
-                    buffer = events.pop() || ""
-
-                    for (const eventText of events) {
-                        if (!eventText.trim()) {
-                            continue
-                        }
-
-                        let eventType = "message"
-                        let dataText = ""
-                        for (const line of eventText.split("\n")) {
-                            if (line.startsWith("event:")) {
-                                eventType = line.slice(6).trim()
-                            }
-                            if (line.startsWith("data:")) {
-                                dataText += line.slice(5).trim()
-                            }
-                        }
-
-                        if (!dataText) {
-                            continue;
-                        }
-
-                        let data;
-                        try {
-                            data = JSON.parse(dataText)
-                        } catch (error) {
-                            data = {
-                                content: dataText
-                            }
-                        }
-
-                        await onEvent(eventType, data)
-                       
-
-                        console.log("eventType", eventType)
-                        console.log("data", data)
-                    }
-
-
-                }
-            } finally {
-                reader.releaseLock()
-                
-            }
-
-
-
+            await readEvents(response.body, onEvent)
+            // Each message costs credits, so show the new balance.
+            const user = await me()
+            if (user) dispatch(setUserData(user))
         } catch (error) {
-            console.log(error)
-            setMessages((prev)=>[...prev,{role:"assistant",content:error.message || "AI request failed"}])
-            return null
-        }
-        finally{
+            if (error.name === "AbortError") return
+            const offline = error instanceof TypeError
+            add({ role: "assistant", content: offline ? "The connection was lost. Try again." : error.message, error: true })
+        } finally {
             setLoading(false)
         }
     }
@@ -202,16 +133,16 @@ function AiChat({ projectId, history = [], reloadTree }) {
                 )}
 
                 <AnimatePresence initial={false}>
-                    {messages.map((msg, i) => {
+                    {messages.map((msg) => {
                         if (msg.role == "tool") {
                             return (
-                                <ToolBadge toolType={msg.toolType} detail={msg.detail} />
+                                <ToolBadge key={msg.id} toolType={msg.toolType} detail={msg.detail} />
                             )
                         }
                         const isUser = msg.role == "user"
                         return (
                             <motion.div
-                                key={i}
+                                key={msg.id}
                                 initial={{ opacity: 0, y: 6 }}
                                 animate={{ opacity: 1, y: 0 }}
                                 transition={{ duration: 0.15 }}
@@ -246,9 +177,10 @@ function AiChat({ projectId, history = [], reloadTree }) {
                 {loading && (
                     <div className="flex items-center gap-2 pl-8 text-xs text-zinc-500">
                         <Loader2 size={13} className="animate-spin"/>
-                        <span>AI Is Working...</span>
+                        <span>AI is working…</span>
                     </div>
                 )}
+                <div ref={end} />
 
 
             </div>
@@ -257,7 +189,15 @@ function AiChat({ projectId, history = [], reloadTree }) {
                 <div className='flex items-end gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] p-2 transition-colors focus-within:border-sky-400/40'>
                     <textarea
                         onChange={(e) => setMessage(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                                e.preventDefault()
+                                handleChat()
+                            }
+                        }}
                         value={message}
+                        maxLength={8000}
+                        aria-label="Message to the AI"
                         placeholder="Ask AI to build something..."
                         rows={2}
                         className="flex-1 resize-none bg-transparent text-[13px] text-zinc-200 outline-none placeholder:text-zinc-600"
@@ -267,7 +207,8 @@ function AiChat({ projectId, history = [], reloadTree }) {
                         onClick={handleChat}
                         whileHover={{ scale: 1.05 }}
                         whileTap={{ scale: 0.95 }}
-                        disabled={loading}
+                        disabled={loading || !message.trim()}
+                        aria-label="Send"
                         className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-[0_1px_0_rgba(255,255,255,0.2)_inset] transition-opacity hover:from-sky-400 hover:to-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
 
                     >

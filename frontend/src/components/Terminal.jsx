@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerminal } from "@xterm/xterm"
 import { FitAddon } from '@xterm/addon-fit';
 import "@xterm/xterm/css/xterm.css"
@@ -9,7 +9,8 @@ function Terminal({ projectId, userId }) {
   const terminalRef = useRef()
   const [connected, setConnected] = useState(false)
   useEffect(() => {
-    if (!projectId || !userId) return;
+    const container = containerRef.current
+    if (!projectId || !userId || !container) return;
 
     const terminal = new XTerminal({
       cursorBlink: true,
@@ -29,7 +30,7 @@ function Terminal({ projectId, userId }) {
 
     const fitAddon = new FitAddon()
     terminal.loadAddon(fitAddon)
-    terminal.open(containerRef.current)
+    terminal.open(container)
     terminalRef.current = terminal
     const fitTerminal = () => {
       try {
@@ -83,13 +84,13 @@ function Terminal({ projectId, userId }) {
     window.addEventListener("resize", resizeTerminal)
 
     const resizeObserver = new ResizeObserver(resizeTerminal)
-    resizeObserver.observe(containerRef.current)
+    resizeObserver.observe(container)
 
     const focusTerminal = () => {
       terminal.focus()
     }
 
-    containerRef.current.addEventListener("click", focusTerminal)
+    container.addEventListener("click", focusTerminal)
 
 
     socket.on("connect_error", (error) => {
@@ -106,7 +107,7 @@ function Terminal({ projectId, userId }) {
     return () => {
       window?.removeEventListener("resize", resizeTerminal)
       resizeObserver.disconnect()
-      containerRef?.current?.removeEventListener("click", focusTerminal)
+      container.removeEventListener("click", focusTerminal)
       input.dispose()
       socket.disconnect()
       terminal.dispose()

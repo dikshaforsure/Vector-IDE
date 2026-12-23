@@ -4,7 +4,7 @@ const failure=(error,fallback)=>({error:error.response?.data?.message || fallbac
 
 export const createPayment=async (plan) => {
     try {
-        const {data}=await api.post("/api/payment/create",{plan})
+        const {data}=await api.post("/api/payment/create",{plan},{quiet:true})
         return data
     } catch (error) {
         console.log(error)
@@ -14,7 +14,7 @@ export const createPayment=async (plan) => {
 
 export const verifyPayment=async (sessionId) => {
     try {
-        const {data}=await api.post("/api/payment/verify",{sessionId})
+        const {data}=await api.post("/api/payment/verify",{sessionId},{quiet:true})
         return data
     } catch (error) {
         console.log(error)

@@ -50,5 +50,8 @@ const fileSchema=new mongoose.Schema({
 },{timestamps:true})
 
 
+fileSchema.index({projectId:1,isDeleted:1})
+fileSchema.index({parentId:1})
+
 const File=mongoose.model("File",fileSchema)
 export default File

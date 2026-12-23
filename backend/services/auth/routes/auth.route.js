@@ -4,7 +4,7 @@ import { addCredits, deductCredits, login, logout } from "../controllers/auth.co
 const router=express.Router()
 
 router.post("/login",login)
-router.get("/logout",logout)
+router.post("/logout",logout)
 router.post("/user/deduct-credits",deductCredits)
 router.post("/user/add-credits",addCredits)
 

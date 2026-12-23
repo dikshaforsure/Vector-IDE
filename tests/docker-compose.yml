@@ -1,0 +1,28 @@
+# The real production image with throwaway databases and dummy keys.
+name: vector-ide-tests
+services:
+  app:
+    build:
+      context: ..
+      args:
+        VITE_FIREBASE_API_KEY: dummy
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      REDIS_URL: redis://redis:6379
+      OPENROUTER_API_KEY: dummy
+      STRIPE_SECRET_KEY: sk_test_dummy
+      STRIPE_WEBHOOK_SECRET: whsec_test
+    # Same limits as Render's free plan, except for CPU.
+    mem_limit: 512m
+    ports:
+      - 127.0.0.1:18080:10000
+    depends_on: [mongo, redis]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:10000/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  mongo:
+    image: mongo:8
+  redis:
+    image: redis:7-alpine

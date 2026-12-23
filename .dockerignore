@@ -8,3 +8,6 @@
 **/*.pem
 **/*.key
 backend/services/terminal
+tests
+.github
+**/*.md

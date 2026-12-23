@@ -32,7 +32,7 @@ const io = new Server(server, {
 io.use(async (socket, next) => {
   try {
     const sessionId = /(?:^|;\s*)session=([^;]+)/.exec(socket.handshake.headers.cookie || "")?.[1]
-    const session = sessionId && await redis.get(`session-${sessionId}`)
+    const session = sessionId && await redis.get(`session:${sessionId}`)
     if (!session) return next(new Error("unauthorized"))
     socket.data.userId = String(JSON.parse(session)._id)
     next()

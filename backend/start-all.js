@@ -37,9 +37,9 @@ globalThis.serviceEnv = {
         FRONTEND_DIST: path.join(root, "../frontend/dist"), ...pick("REDIS_URL", "FRONTEND_URL"),
     },
     auth: internal(8001, { MONGODB_URI: database("auth"), ...pick("REDIS_URL", "FIREBASE_PROJECT_ID") }),
-    project: internal(8002, { MONGODB_URI: database("project"), ...pick("REDIS_URL") }),
+    project: internal(8002, { MONGODB_URI: database("project"), FILE_SERVICE_URL: local(8003), ...pick("REDIS_URL") }),
     file: internal(8003, { MONGODB_URI: database("file") }),
-    ai: internal(8004, { AUTH_SERVICE: local(8001), FILE_SERVICE_URL: local(8003), ...pick("OPENROUTER_API_KEY") }),
+    ai: internal(8004, { AUTH_SERVICE: local(8001), FILE_SERVICE_URL: local(8003), ...pick("OPENROUTER_API_KEY", "AI_MODEL", "AI_MAX_TOKENS") }),
     payment: internal(8006, { MONGODB_URI: database("payment"), AUTH_SERVICE: local(8001), APP_URL: appUrl, ...pick("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET") }),
 }
 

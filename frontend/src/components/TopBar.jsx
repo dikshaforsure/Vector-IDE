@@ -1,7 +1,6 @@
-import React from 'react'
 import { useSelector } from 'react-redux'
+import { Link } from 'react-router-dom'
 import { motion } from "motion/react"
-import { useState } from 'react'
 import { Code2, Eye } from 'lucide-react'
 function TopBar({showPreview,setShowPreview}) {
     const { currentProject } = useSelector(state => state.project)
@@ -9,9 +8,9 @@ function TopBar({showPreview,setShowPreview}) {
     return (
         <div className='relative flex h-12 items-center justify-between border-b border-white/[0.06] bg-[#111113]/90 px-4 backdrop-blur-xl'>
             <div className='flex items-center gap-3'>
-                <div className='text-white  text-lg font-bold text-transparent'>
+                <Link to="/" title="Back to your projects" className='text-lg font-bold text-white hover:text-zinc-300'>
                     Vector-IDE
-                </div>
+                </Link>
 
                 <div className='h-4 w-px bg-white/10' />
 

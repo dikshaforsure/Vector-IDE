@@ -1,69 +1,44 @@
-import { ArrowLeft, Check, Crown, Currency, Sparkles, Zap } from 'lucide-react';
-import React, { useEffect, useState } from 'react'
+import { ArrowLeft, Check, Crown, Sparkles, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useDispatch } from 'react-redux';
 import { motion } from "motion/react"
 import { createPayment, verifyPayment } from '../features/payment';
 import { me } from '../features/me';
 import { setUserData } from '../redux/userSlice';
+// Credits are bought once; nothing renews. Keep amounts in step with the payment service.
 const plans = [
     {
         key: "free",
         name: "Free",
-        description: "For trying out the Vector-IDE.",
+        description: "For trying out Vector-IDE.",
         price: "₹0",
-        period: "/month",
         credits: "100 AI credits",
         icon: Zap,
-        features: [
-            "100 AI credits",
-            "AI code generation",
-            "Project editor",
-            "HTML / CSS / JS preview",
-            "React preview",
-            "Basic project management",
-        ],
-        button: "Current Plan",
+        features: ["Included when you sign up", "About 10 AI messages", "Code editor and live preview", "Every feature included"],
+        button: "Included",
         current: true,
     },
     {
         key: "pro",
         name: "Pro",
-        description: "For developers who build regularly.",
+        description: "For building a few projects.",
         price: "₹299",
-        period: "/month",
         credits: "500 AI credits",
         icon: Sparkles,
         popular: true,
-        features: [
-            "500 AI credits",
-            "Everything in Free",
-            "Priority AI generation",
-            "Larger projects",
-            "Unlimited projects",
-            "Advanced AI coding",
-            "Priority support",
-        ],
-        button: "Upgrade to Pro",
+        features: ["About 50 AI messages", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 500 credits",
     },
     {
         key: "team",
         name: "Team",
-        description: "For teams building products together.",
+        description: "The lowest price per message.",
         price: "₹799",
-        period: "/month",
         credits: "2,000 AI credits",
         icon: Crown,
-        features: [
-            "2,000 AI credits",
-            "Everything in Pro",
-            "Team collaboration",
-            "Shared projects",
-            "Higher AI limits",
-            "Priority processing",
-            "Team support",
-        ],
-        button: "Upgrade to Team",
+        features: ["About 200 AI messages", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 2,000 credits",
     },
 ];
 
@@ -95,7 +70,7 @@ function Plan() {
             setSearchParams({}, { replace: true })
         }
         confirm()
-    }, [sessionId])
+    }, [sessionId, dispatch, setSearchParams])
 
     const handlePayment = async (plan) => {
         if (plan.key == "free" || plan.current || busyPlan) return;
@@ -179,8 +154,8 @@ function Plan() {
                     </h1>
 
                     <p className="mt-4 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                        Choose a plan that gives you the AI credits
-                        you need to build and iterate faster.
+                        Buy AI credits when you need them.
+                        Each AI message uses 10 credits.
                     </p>
                 </div>
                 {notice && (
@@ -280,7 +255,7 @@ function Plan() {
                                 <p className='mt-1 min-h-[40px] text-xs leading-5 text-slate-500 dark:text-slate-400'>{plan.description}</p>
                                 <div className='mt-5 flex items-end gap-1'>
                                     <span className='text-3xl font-bold tracking-tight'>{plan.price}</span>
-                                    <span className='mb-1 text-xs text-slate-400'>{plan.period}</span>
+                                    <span className='mb-1 text-xs text-slate-400'>one-time</span>
                                 </div>
                                 <div className="
                     mt-4
@@ -309,7 +284,7 @@ function Plan() {
 
                                 <button
                                     onClick={() => handlePayment(plan)}
-                                    disabled={Boolean(busyPlan)}
+                                    disabled={Boolean(busyPlan) || plan.current}
                                     className={`
                     mt-5
                     w-full
@@ -382,7 +357,7 @@ function Plan() {
                 </div>
 
                 <div className='mt-10 text-center text-[11px] text-slate-400 dark:text-slate-600'>
-                    Credits reset every month. Unused credits do not roll over.
+                    One-time payments. Nothing renews automatically.
                 </div>
 
             </div>

@@ -1,5 +1,4 @@
 import { Bot, Files, SquareTerminal } from 'lucide-react'
-import React from 'react'
 import { useState } from 'react'
 import { AnimatePresence, motion } from "motion/react"
 function ActivityIcon({ icon: Icon, label, active, onClick }) {
@@ -13,6 +12,8 @@ function ActivityIcon({ icon: Icon, label, active, onClick }) {
                 whileHover={{ scale: 1.08 }}
                 whileTap={{ scale: 0.94 }}
                 onClick={onClick}
+                aria-label={label}
+                aria-pressed={active}
                 className="relative flex h-9 w-9 items-center justify-center rounded-lg"
             >
                 <AnimatePresence>
