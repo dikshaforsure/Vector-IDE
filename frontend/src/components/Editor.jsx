@@ -9,7 +9,8 @@ import MonacoEditor from '@monaco-editor/react';
 function Editor({ activeTab,
   openTabs,
   setOpenTabs,
-  setActiveTab }) {
+  setActiveTab,
+  onSaved }) {
 
     useEffect(()=>{
        setCode(activeTab?.content)
@@ -46,7 +47,9 @@ function Editor({ activeTab,
     if (!activeTab) return;
     try {
       setSaving(true)
-      await updateFile({ name: activeTab?.name, content: code, id: activeTab?._id })
+      const saved = await updateFile({ name: activeTab?.name, content: code, id: activeTab?._id })
+      if (!saved) throw new Error("save failed")
+      onSaved?.()
       setActiveTab({ ...activeTab, content: code })
       setOpenTabs((tabs) => tabs.map((tab) => tab._id == activeTab._id ? { ...tab, content: code } : tab))
       setSaving(false)

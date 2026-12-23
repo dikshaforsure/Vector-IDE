@@ -38,7 +38,7 @@ function ProjectPage() {
   }
   const loadTree = async () => {
     const data = await getTree(id)
-    setTree(data)
+    if (data) setTree(data)
   }
 
   useEffect(() => {
@@ -168,6 +168,7 @@ function ProjectPage() {
                 openTabs={openTabs}
                 setOpenTabs={setOpenTabs}
                 setActiveTab={setActiveTab}
+                onSaved={loadTree}
               />}
           </div>
 
