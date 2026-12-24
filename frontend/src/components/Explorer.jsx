@@ -1,4 +1,3 @@
-import React from 'react'
 import { motion } from "motion/react"
 import { FolderTree, RefreshCcw } from 'lucide-react'
 import Folder from './Folder'

@@ -1,3 +1,5 @@
+> **Earlier version:** this document describes the project as of November 2026. Since then, Stripe replaced Razorpay, the preview gained React support, and most of the weaknesses noted below were fixed. See [README.md](README.md) for the current design.
+
 <!--
 Vector-IDE workflow and architecture reference.
 This document describes the code currently present in the repository.

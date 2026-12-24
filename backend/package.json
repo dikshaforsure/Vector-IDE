@@ -2,5 +2,8 @@
   "type": "module",
   "dependencies": {
     "ioredis": "^6.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
   }
 }

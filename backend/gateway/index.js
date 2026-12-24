@@ -1,60 +1,103 @@
+import "dotenv/config"
 import express from "express"
-import dotenv from "dotenv"
-dotenv.config()
 import cors from "cors"
 import cookieParser from "cookie-parser"
 import morgan from "morgan"
 import proxy from "express-http-proxy"
+import http from "http"
+import httpProxy from "http-proxy"
+import path from "path"
 import { protect } from "./middleware/protect.js"
 import { getCurrentUser } from "./controllers/user.controller.js"
 import { proxyWithHeader } from "./utils/proxyWithHeader.js"
-import http from "http"
-import httpProxy from "http-proxy"
+import { aiLimit, apiLimit, loginLimit } from "./middleware/limits.js"
+import { securityHeaders } from "./middleware/securityHeaders.js"
+import { errorHandler } from "../shared/http/errors.js"
+
 const port = process.env.PORT || 8000
+const services = {
+    auth: process.env.AUTH_SERVICE || "http://localhost:8001",
+    project: process.env.PROJECT_SERVICE || "http://localhost:8002",
+    file: process.env.FILE_SERVICE || "http://localhost:8003",
+    ai: process.env.AI_SERVICE || "http://localhost:8004",
+    payment: process.env.PAYMENT_SERVICE || "http://localhost:8006",
+}
+// The terminal gives shell access to its host, so it is only reachable when explicitly configured.
+const terminalService = process.env.TERMINAL_SERVICE
 
 const app = express()
+app.disable("x-powered-by")
+app.use(securityHeaders)
 app.use(cors({
-    origin: process.env.FRONTEND_URL,
+    origin: process.env.FRONTEND_URL || false,
     credentials: true
 }))
 
+let ready = false
+app.get("/healthz", async (req, res) => {
+    if (!ready) {
+        // Any normal reply, even 401, means the service is up.
+        const checks = await Promise.all(Object.values(services).map((url) =>
+            fetch(url, { signal: AbortSignal.timeout(3000) }).then((r) => r.status < 500, () => false)
+        ))
+        ready = checks.every(Boolean)
+    }
+    return res.status(ready ? 200 : 503).json({ ready })
+})
+
 app.use(cookieParser())
 app.use(morgan("dev"))
-const server = http.createServer(app)
-app.use("/api/auth", proxy(process.env.AUTH_SERVICE || "http://localhost:8001"))
-app.use("/api/project", protect, proxyWithHeader(process.env.PROJECT_SERVICE || "http://localhost:8002"))
-app.use("/api/file", protect, proxyWithHeader(process.env.FILE_SERVICE || "http://localhost:8003"))
-app.use("/api/ai", protect, proxyWithHeader(process.env.AI_SERVICE || "http://localhost:8004"))
-app.use("/api/terminal", protect, proxy(process.env.TERMINAL_SERVICE || "http://localhost:8005"))
-app.use("/api/payment", protect, proxyWithHeader(process.env.PAYMENT_SERVICE || "http://localhost:8006"))
+app.use((req, res, next) => {
+    // Services trust this header, so only the gateway may set it.
+    delete req.headers["x-user-id"]
+    next()
+})
+
+// Only login and logout are public. The auth service's credit routes are internal.
+app.post("/api/auth/login", loginLimit, proxy(services.auth, { proxyReqPathResolver: () => "/login" }))
+app.post("/api/auth/logout", proxy(services.auth, { proxyReqPathResolver: () => "/logout" }))
+app.use("/api/project", protect, apiLimit, proxyWithHeader(services.project))
+app.use("/api/file", protect, apiLimit, proxyWithHeader(services.file))
+app.use("/api/ai", protect, aiLimit, proxyWithHeader(services.ai))
+// Stripe has no login session; the payment service checks its signature instead.
+app.post("/api/payment/webhook", proxy(services.payment, { proxyReqPathResolver: () => "/webhook" }))
+app.use("/api/payment", protect, apiLimit, proxyWithHeader(services.payment))
 app.get("/api/me", protect, getCurrentUser)
+app.use("/api", (req, res) => res.status(404).json({ message: "not found" }))
 
-app.get("/", (req, res) => {
-    res.json({ "message": "hello from gateway" })
-})
+const server = http.createServer(app)
 
-const socketProxy=httpProxy.createProxyServer({
-    target:process.env.TERMINAL_SERVICE || "http://localhost:8005",
-    ws:true
-})
+if (terminalService) {
+    const socketProxy = httpProxy.createProxyServer({ target: terminalService, ws: true })
+    socketProxy.on("error", (error, req, res) => {
+        console.log("terminal proxy error", error.message)
+        if (res?.writeHead && !res.headersSent) res.writeHead(502)
+        res?.end?.()
+    })
+    app.use((req, res, next) => req.path.startsWith("/socket.io") ? socketProxy.web(req, res) : next())
+    server.on("upgrade", (req, socket, head) => {
+        if (req.url.startsWith("/socket.io")) socketProxy.ws(req, socket, head)
+        else socket.destroy()
+    })
+}
 
-app.use("/socket.io",(req,res)=>{
-   socketProxy.web(req,res,{
-      target:process.env.TERMINAL_SERVICE || "http://localhost:8005"
-   })
-})
+if (process.env.FRONTEND_DIST) {
+    const dist = path.resolve(process.env.FRONTEND_DIST)
+    app.use("/assets", express.static(path.join(dist, "assets"), { immutable: true, maxAge: "1y", fallthrough: false }))
+    app.use(express.static(dist))
+    // Client-side routes such as /project/:id
+    app.use((req, res, next) => {
+        if (req.method !== "GET" || !req.accepts("html")) return next()
+        res.sendFile(path.join(dist, "index.html"))
+    })
+} else {
+    app.get("/", (req, res) => {
+        res.json({ "message": "hello from gateway" })
+    })
+}
 
-server.on("upgrade",(req,socket,head)=>{
-    if(req.url.startsWith("/socket.io")){
-        socketProxy.ws(req,socket,head,{
-            target:process.env.TERMINAL_SERVICE || "http://localhost:8005"
-        })
-    }
-})
+app.use(errorHandler)
 
-
-
-
-server.listen(port,"0.0.0.0",() => {
+server.listen(port, "0.0.0.0", () => {
     console.log(`gateway started at ${port}`)
 })

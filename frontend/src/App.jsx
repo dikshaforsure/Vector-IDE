@@ -1,30 +1,58 @@
-import React from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { useDispatch, useSelector } from 'react-redux'
+import { Loader2 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
-import { useEffect } from 'react'
+import ErrorBoundary from './components/ErrorBoundary'
+import Toast from './components/Toast'
 import { me } from './features/me'
-import { useDispatch } from 'react-redux'
 import { setUserData } from './redux/userSlice'
-import ProjectPage from './pages/ProjectPage'
-import Plan from './pages/Plan'
+import { on } from './utils/events'
+
+// Loaded only when opened, so the first page doesn't download the editor.
+const ProjectPage = lazy(() => import('./pages/ProjectPage'))
+const Plan = lazy(() => import('./pages/Plan'))
+
+const Loading = () => (
+  <div className='flex h-screen items-center justify-center bg-slate-50 dark:bg-[#07070c]'>
+    <Loader2 size={28} className='animate-spin text-slate-400' aria-label="Loading" />
+  </div>
+)
+
+function RequireUser({ children }) {
+  const { userData } = useSelector(state => state.user)
+  return userData ? children : <Navigate to="/" replace />
+}
 
 function App() {
-  const dispatch=useDispatch()
-  useEffect(()=>{
-   const fetch=async () => {
-    const data=await me()
-    dispatch(setUserData(data))
-   }
-   fetch()
-  },[])
+  const dispatch = useDispatch()
+  const [checked, setChecked] = useState(false)
+
+  useEffect(() => {
+    const stop = on("logged-out", () => dispatch(setUserData(null)))
+    me().then((user) => {
+      dispatch(setUserData(user))
+      setChecked(true)
+    })
+    return stop
+  }, [dispatch])
+
+  if (!checked) return <Loading />
+
   return (
-    <BrowserRouter>
-      <Routes>
-         <Route path='/' element={<Dashboard/>}/>
-         <Route path='/project/:id' element={<ProjectPage/>}/>
-         <Route path='/plan' element={<Plan/>}/>
-      </Routes>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path='/' element={<Dashboard />} />
+            <Route path='/project/:id' element={<RequireUser><ProjectPage /></RequireUser>} />
+            <Route path='/plan' element={<RequireUser><Plan /></RequireUser>} />
+            <Route path='*' element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+      <Toast />
+    </ErrorBoundary>
   )
 }
 

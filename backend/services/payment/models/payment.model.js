@@ -23,11 +23,11 @@ const paymentSchema=new mongoose.Schema({
     type:String,
     default:"INR"
   },
-  razorpayOrderId:{
+  stripeSessionId:{
     type:String,
     required:true
   },
-  razorpayPaymentId:{
+  stripePaymentIntentId:{
     type:String,
     default:null
   },
@@ -40,6 +40,8 @@ const paymentSchema=new mongoose.Schema({
 
 },{timestamps:true})
 
+
+paymentSchema.index({stripeSessionId:1})
 
 const Payment=mongoose.model("Payment",paymentSchema)
 export default Payment

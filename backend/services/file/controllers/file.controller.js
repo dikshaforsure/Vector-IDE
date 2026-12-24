@@ -1,16 +1,44 @@
+import { fail } from "../../../shared/http/errors.js"
 import File from "../models/file.model.js"
 import { buildTree } from "../utils/buildTree.js"
+
+// Rejects objects, which MongoDB would treat as query operators.
+const isText=(...values)=>values.every((value)=>typeof value==="string" && value)
+
+const MAX_FILES=500
+const MAX_CONTENT=1024*1024
+
+// Names become real paths in the terminal and the preview, so they can't contain separators.
+const validName=(name)=>isText(name) && name.length<=255 && name!=="." && name!==".." && !/[\/\\\0]/.test(name)
+
+const extensionOf=(name)=>name.includes(".")?name.split(".").pop():""
+
+const nameTaken=({projectId,parentId,name,except})=>File.exists({
+    projectId,parentId,name,isDeleted:false,_id:{$ne:except}
+})
+
+// Counted per owner, so nobody can use up another user's space.
+const isFull=async ({projectId,userId})=>await File.countDocuments({projectId,owner:userId,isDeleted:false})>=MAX_FILES
+
+const ownsFolder=({parentId,projectId,userId})=>File.exists({
+    _id:parentId,
+    projectId,
+    owner:userId,
+    type:"folder",
+    isDeleted:false
+})
 
 export const createRootFolder=async (req,res)=>{
     try {
         const {projectId,projectName}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !projectName){
+        if(!isText(projectId,projectName)){
             return res.status(400).json({message:"projectId and name is required!"})
         }
        
         const existingRootFolder=await File.findOne({
             projectId,
+            owner:userId,
             parentId:null,
             isDeleted:false
         })
@@ -30,7 +58,7 @@ export const createRootFolder=async (req,res)=>{
         return res.status(201).json(rootFolder)
 
     } catch (error) {
-         return res.status(500).json({message:`create root folder error ${error}`})
+         return fail(res,"create root folder error",error)
     }
 }
 
@@ -38,8 +66,18 @@ export const createFolder= async (req,res)=>{
     try {
         const {projectId,name,parentId}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !name || !parentId){
+        if(!isText(projectId,name,parentId)){
             return res.status(400).json({message:"projectId,parentId and name are required!"})
+        }
+        if(!validName(name)){
+            return res.status(400).json({message:"That name isn't allowed."})
+        }
+        if(await isFull({projectId,userId})){
+            return res.status(403).json({message:`A project can have up to ${MAX_FILES} files and folders.`})
+        }
+
+        if(!await ownsFolder({parentId,projectId,userId})){
+            return res.status(404).json({message:"parent folder not found"})
         }
        
         const exist=await File.findOne({
@@ -64,7 +102,7 @@ export const createFolder= async (req,res)=>{
         return res.status(201).json(folder)
 
     } catch (error) {
-         return res.status(500).json({message:`create folder error ${error}`})
+         return fail(res,"create folder error",error)
     }
 }
 
@@ -72,8 +110,18 @@ export const createFile= async (req,res)=>{
     try {
         const {projectId,name,parentId,content="",language="plaintext"}=req.body
         const userId=req.headers["x-user-id"]
-        if(!projectId || !name || !parentId){
+        if(!isText(projectId,name,parentId)){
             return res.status(400).json({message:"projectId,parentId and name are required!"})
+        }
+        if(!validName(name)){
+            return res.status(400).json({message:"That name isn't allowed."})
+        }
+        if(await isFull({projectId,userId})){
+            return res.status(403).json({message:`A project can have up to ${MAX_FILES} files and folders.`})
+        }
+
+        if(!await ownsFolder({parentId,projectId,userId})){
+            return res.status(404).json({message:"parent folder not found"})
         }
        
         const exist=await File.findOne({
@@ -86,7 +134,9 @@ export const createFile= async (req,res)=>{
         if(exist){
             return res.status(400).json({message:"file already exist"})
         }
-     const extension=name.includes(".")?name.split(".").pop():""
+        if(typeof content!=="string" || Buffer.byteLength(content)>MAX_CONTENT){
+            return res.status(413).json({message:"Files can be up to 1 MB."})
+        }
 
         const file=await File.create({
             owner:userId,
@@ -95,15 +145,15 @@ export const createFile= async (req,res)=>{
             type:"file",
             language,
             content,
-            extension,
-            size:content.length,
+            extension:extensionOf(name),
+            size:Buffer.byteLength(content),
             parentId:parentId || null
         })
 
         return res.status(201).json(file)
 
     } catch (error) {
-         return res.status(500).json({message:`create file error ${error}`})
+         return fail(res,"create file error",error)
     }
 }
 
@@ -125,14 +175,23 @@ export const updateFile=async (req,res)=>{
             return res.status(400).json({message:"file not found"})
         }
 
-        if(name){
+        if(name!==undefined && name!==file.name){
+            if(!validName(name)){
+                return res.status(400).json({message:"That name isn't allowed."})
+            }
+            if(await nameTaken({projectId:file.projectId,parentId:file.parentId,name,except:file._id})){
+                return res.status(409).json({message:"That name is already used in this folder."})
+            }
             file.name=name
-            const extension=name.includes(".")?name.split(".").pop():""
+            file.extension=extensionOf(name)
         }
 
-        if(content!==undefined){
-            file.content=content,
-            file.size=content.length
+        if(content!==undefined && file.type==="file"){
+            if(typeof content!=="string" || Buffer.byteLength(content)>MAX_CONTENT){
+                return res.status(413).json({message:"Files can be up to 1 MB."})
+            }
+            file.content=content
+            file.size=Buffer.byteLength(content)
         }
 
         await file.save()
@@ -141,7 +200,7 @@ export const updateFile=async (req,res)=>{
         return res.status(200).json(file)
 
     } catch (error) {
-         return res.status(500).json({message:`update file error ${error}`})
+         return fail(res,"update file error",error)
     }
 }
 
@@ -150,15 +209,34 @@ export const deleteFile=async (req,res)=>{
 
         const userId=req.headers["x-user-id"]
         
-        const file=await File.findByIdAndUpdate(req.params.id,{
-            isDeleted:true
+        const file=await File.findOne({
+            _id:req.params.id,
+            owner:userId,
+            isDeleted:false
         })
+
+        if(!file){
+            return res.status(404).json({message:"file not found"})
+        }
+        if(!file.parentId){
+            return res.status(400).json({message:"The root folder can't be deleted."})
+        }
+
+        // Deleting a folder deletes everything inside it, one level at a time.
+        const ids=[file._id]
+        let parents=file.type==="folder"?[file._id]:[]
+        while(parents.length){
+            const children=await File.find({parentId:{$in:parents},owner:userId,isDeleted:false}).select("_id type")
+            ids.push(...children.map((child)=>child._id))
+            parents=children.filter((child)=>child.type==="folder").map((child)=>child._id)
+        }
+        await File.updateMany({_id:{$in:ids}},{isDeleted:true})
 
        
         return res.status(200).json(file)
 
     } catch (error) {
-         return res.status(500).json({message:`delete file error ${error}`})
+         return fail(res,"delete file error",error)
     }
 }
 
@@ -179,7 +257,7 @@ export const getFile=async (req,res) => {
         return res.status(200).json(file)
 
     } catch (error) {
-         return res.status(500).json({message:`get file error ${error}`})
+         return fail(res,"get file error",error)
     }
 }
 
@@ -193,8 +271,8 @@ export const getTree=async (req,res) => {
             owner:userId,
             isDeleted:false
         }).sort({
-            name:1,
-            type:-1
+            type:-1,
+            name:1
         })
 
 
@@ -204,22 +282,16 @@ export const getTree=async (req,res) => {
         return res.status(200).json(tree)
 
     } catch (error) {
-         return res.status(500).json({message:`get tree error ${error}`})
+         return fail(res,"get tree error",error)
     }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+// Internal: called by the project service after it deletes a project.
+export const deleteProjectFiles=async (req,res) => {
+    try {
+        await File.deleteMany({projectId:req.params.projectId,owner:req.headers["x-user-id"]})
+        return res.status(200).json({message:"files deleted"})
+    } catch (error) {
+        return fail(res,"delete project files",error)
+    }
+}

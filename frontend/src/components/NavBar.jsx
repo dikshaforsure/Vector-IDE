@@ -1,18 +1,16 @@
 import { ChevronDown, LogOut } from 'lucide-react';
-import React from 'react'
 import { useState } from 'react';
-import { useEffect } from 'react';
 import { FiMoon } from "react-icons/fi";
 import { IoSunnyOutline } from "react-icons/io5";
 import { useDispatch, useSelector } from 'react-redux';
 import { logout } from '../features/logout';
 import { setUserData } from '../redux/userSlice';
 function NavBar() {
-     const [isDark,setIsDark]=useState(true)
+     const [isDark,setIsDark]=useState(()=>document.documentElement.classList.contains("dark"))
      const [menuOpen,setMenuOpen]=useState(false)
      const dispatch=useDispatch()
      const {userData}=useSelector(state=>state.user)
-     const name=userData.name || "Guest"
+     const name=userData?.name || "Guest"
      const initials=name
      .split(" ")
      .map((w)=>w[0])
@@ -24,14 +22,6 @@ const handleLogout=async ()=>{
     await logout()
     dispatch(setUserData(null))
 }
-
-    useEffect(()=>{
-     if(typeof window==undefined)return;
-     const theme=window.localStorage.getItem("theme")
-     const dark=theme?theme=="dark":true
-     document.documentElement.classList.toggle("dark",dark)
-     setIsDark(dark)
-    },[])
 
     const toggleTheme=()=>{
         const next=!isDark
@@ -49,7 +39,7 @@ const handleLogout=async ()=>{
             </div>
             <div className='flex-1'/>
             <div className='flex items-center gap-2 shrink-0'>
-                <button onClick={toggleTheme} className='w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors duration-150'>
+                <button onClick={toggleTheme} aria-label={isDark?"Use light theme":"Use dark theme"} className='w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.06] transition-colors duration-150'>
                     {isDark?<FiMoon size={18}/>:<IoSunnyOutline size={18}/>}
                 </button>
 

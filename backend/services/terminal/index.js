@@ -1,13 +1,12 @@
+import "dotenv/config"
 import express from "express"
-import dotenv from "dotenv"
-import { connectDb } from "./config/db.js"
 import http from "http"
 import { Server } from "socket.io"
 import os from "os"
 import path from "path"
 import fs from "fs/promises"
 import pty from "node-pty"
-dotenv.config()
+import redis from "../../shared/redis/redis.js"
 const port = process.env.PORT || 8005
 const app = express()
 app.use(express.json())
@@ -20,12 +19,34 @@ const SHELL = process.platform === "win32" ? "powershell.exe" : "bash"
 
 
 const server = http.createServer(app)
+const allowedOrigin = process.env.FRONTEND_URL || "http://localhost:5173"
 const io = new Server(server, {
   cors: {
-    origin: true,
+    origin: allowedOrigin,
     credentials: true
+  },
+  // CORS does not cover WebSockets, so check the origin here too.
+  allowRequest: (req, callback) => callback(null, req.headers.origin === allowedOrigin)
+})
+
+io.use(async (socket, next) => {
+  try {
+    const sessionId = /(?:^|;\s*)session=([^;]+)/.exec(socket.handshake.headers.cookie || "")?.[1]
+    const session = sessionId && await redis.get(`session:${sessionId}`)
+    if (!session) return next(new Error("unauthorized"))
+    socket.data.userId = String(JSON.parse(session)._id)
+    next()
+  } catch (error) {
+    next(new Error("unauthorized"))
   }
 })
+
+// The shell must not inherit this service's secrets.
+const SHELL_ENV = ["PATH", "Path", "PATHEXT", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+  "ProgramFiles", "SystemRoot", "SystemDrive", "ComSpec", "TEMP", "TMP", "LANG", "TERM"]
+const shellEnv = () => Object.fromEntries(
+  SHELL_ENV.filter((key) => process.env[key]).map((key) => [key, process.env[key]])
+)
 
 
 const sessions = new Map()
@@ -45,8 +66,8 @@ const safeName = (name) => {
   return name
 }
 
-const workspace = (projectId) => {
-  return path.join(WORKSPACE_ROOT, String(projectId))
+const workspace = (projectId, userId) => {
+  return path.join(WORKSPACE_ROOT, userId, projectId)
 }
 
 const normaliseCols = (cols) => {
@@ -121,7 +142,7 @@ const writeNodes = async (nodes, directory) => {
 const syncProject = async (projectId, userId) => {
   const tree = await getTree(projectId, userId)
 
-  const root = workspace(projectId)
+  const root = workspace(projectId, userId)
   await fs.mkdir(root, { recursive: true })
 
   if (tree.length == 1 && tree[0]?.type == "folder") {
@@ -140,14 +161,14 @@ const syncProject = async (projectId, userId) => {
 io.on("connection", (socket) => {
   console.log("Terminal Connected", socket?.id)
 
-  socket.on("terminal:init", async ({ projectId, userId, cols = 80, rows = 30 }) => {
+  socket.on("terminal:init", async ({ projectId, cols = 80, rows = 30 } = {}) => {
     try {
       console.log("terminal initialized")
       projectId = String(projectId)
-      userId = String(userId)
+      const userId = socket.data.userId
 
-      if (!projectId || !userId) {
-        throw new Error("Project ID and User ID are required");
+      if (!/^[a-f\d]{24}$/i.test(projectId)) {
+        throw new Error("Invalid project ID");
       }
 
       const existingSession = sessions.get(socket.id)
@@ -173,7 +194,7 @@ io.on("connection", (socket) => {
           rows,
           cwd: root,
           env: {
-            ...process.env,
+            ...shellEnv(),
             FORCE_COLOR: "1",
           }
         }
@@ -251,7 +272,6 @@ app.get("/health",(req,res)=>{
   })
 })
 
-server.listen(port, () => {
-  connectDb()
+server.listen(port, process.env.HOST || "0.0.0.0", () => {
   console.log(`terminal service started at ${port}`)
 })

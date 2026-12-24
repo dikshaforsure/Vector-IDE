@@ -1,101 +1,88 @@
-import { ArrowLeft, Check, Crown, Currency, Sparkles, Zap } from 'lucide-react';
-import React from 'react'
-import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Check, Crown, Sparkles, Zap } from 'lucide-react';
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useDispatch } from 'react-redux';
 import { motion } from "motion/react"
 import { createPayment, verifyPayment } from '../features/payment';
+import { me } from '../features/me';
+import { setUserData } from '../redux/userSlice';
+// Credits are bought once; nothing renews. Keep amounts in step with the payment service.
 const plans = [
     {
         key: "free",
         name: "Free",
-        description: "For trying out the Vector-IDE.",
+        description: "For trying out Vector-IDE.",
         price: "₹0",
-        period: "/month",
         credits: "100 AI credits",
         icon: Zap,
-        features: [
-            "100 AI credits",
-            "AI code generation",
-            "Project editor",
-            "HTML / CSS / JS preview",
-            "React preview",
-            "Basic project management",
-        ],
-        button: "Current Plan",
+        features: ["Included when you sign up", "About 10 AI messages", "Code editor and live preview", "Every feature included"],
+        button: "Included",
         current: true,
     },
     {
         key: "pro",
         name: "Pro",
-        description: "For developers who build regularly.",
+        description: "For building a few projects.",
         price: "₹299",
-        period: "/month",
         credits: "500 AI credits",
         icon: Sparkles,
         popular: true,
-        features: [
-            "500 AI credits",
-            "Everything in Free",
-            "Priority AI generation",
-            "Larger projects",
-            "Unlimited projects",
-            "Advanced AI coding",
-            "Priority support",
-        ],
-        button: "Upgrade to Pro",
+        features: ["About 50 AI messages", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 500 credits",
     },
     {
         key: "team",
         name: "Team",
-        description: "For teams building products together.",
+        description: "The lowest price per message.",
         price: "₹799",
-        period: "/month",
         credits: "2,000 AI credits",
         icon: Crown,
-        features: [
-            "2,000 AI credits",
-            "Everything in Pro",
-            "Team collaboration",
-            "Shared projects",
-            "Higher AI limits",
-            "Priority processing",
-            "Team support",
-        ],
-        button: "Upgrade to Team",
+        features: ["About 200 AI messages", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 2,000 credits",
     },
 ];
 
 
 function Plan() {
     const navigate = useNavigate()
+    const dispatch = useDispatch()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const sessionId = searchParams.get("session_id")
+    const [busyPlan, setBusyPlan] = useState(null)
+    const [notice, setNotice] = useState(() => {
+        if (sessionId) return { text: "Confirming your payment…" }
+        if (searchParams.get("cancelled")) return { text: "Payment cancelled. You haven't been charged." }
+        return null
+    })
+
+    // Stripe sends the customer back here with the session ID after paying.
+    useEffect(() => {
+        if (!sessionId) return
+        const confirm = async () => {
+            const data = await verifyPayment(sessionId)
+            if (data.error) return setNotice({ text: data.error, error: true })
+            if (data.status !== "paid") {
+                return setNotice({ text: "Your payment is still processing. Your credits will be added when it completes." })
+            }
+            const user = await me()
+            if (user) dispatch(setUserData(user))
+            setNotice({ text: "Payment complete. Your credits have been added." })
+            setSearchParams({}, { replace: true })
+        }
+        confirm()
+    }, [sessionId, dispatch, setSearchParams])
 
     const handlePayment = async (plan) => {
-        try {
-            if (plan.key == "free" || plan.current) return;
-            const data = await createPayment(plan.key)
-            console.log(data)
-            const options = {
-                key: data.key_id,
-                amount: data.order.amount,
-                currency: data.order.currency || "INR",
-                name: "Vertex AI",
-                description: `Plan ${plan.name}`,
-                order_id: data.order.id,
-                handler: async (response) => {
-                    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = response
-                    const data = await verifyPayment({ razorpay_order_id, razorpay_payment_id, razorpay_signature })
-                    console.log(data)
-                },
-                theme: {
-                    color:
-                        "#4f46e5",
-                },
-
-            }
-            const razorpay = new window.Razorpay(options)
-            razorpay.open()
-        } catch (error) {
-            console.log(error)
+        if (plan.key == "free" || plan.current || busyPlan) return;
+        setBusyPlan(plan.key)
+        setNotice(null)
+        const data = await createPayment(plan.key)
+        if (data.url) {
+            window.location.assign(data.url)
+            return
         }
+        setNotice({ text: data.error, error: true })
+        setBusyPlan(null)
     }
     return (
         <div className='min-h-screen bg-slate-50 px-5 py-8 text-slate-900 dark:bg-[#07070c] dark:text-white'>
@@ -130,7 +117,7 @@ function Plan() {
                         Back
                     </button>
                     <div className='text-sm font-semibold'>
-                        Vertex AI
+                       Vector-IDE
                     </div>
 
                 </div>
@@ -167,10 +154,21 @@ function Plan() {
                     </h1>
 
                     <p className="mt-4 text-sm leading-6 text-slate-500 dark:text-slate-400">
-                        Choose a plan that gives you the AI credits
-                        you need to build and iterate faster.
+                        Buy AI credits when you need them.
+                        Each AI message uses 10 credits.
                     </p>
                 </div>
+                {notice && (
+                    <p
+                        role={notice.error ? "alert" : "status"}
+                        className={`mx-auto mb-8 max-w-2xl rounded-lg border px-4 py-3 text-center text-sm ${notice.error
+                            ? "border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300"
+                            : "border-indigo-500/20 bg-indigo-500/10 text-indigo-700 dark:text-indigo-200"
+                            }`}
+                    >
+                        {notice.text}
+                    </p>
+                )}
                 <div className='grid gap-5 md:grid-cols-3'>
                     {plans.map((plan, index) => {
                         const Icon = plan.icon
@@ -257,7 +255,7 @@ function Plan() {
                                 <p className='mt-1 min-h-[40px] text-xs leading-5 text-slate-500 dark:text-slate-400'>{plan.description}</p>
                                 <div className='mt-5 flex items-end gap-1'>
                                     <span className='text-3xl font-bold tracking-tight'>{plan.price}</span>
-                                    <span className='mb-1 text-xs text-slate-400'>{plan.period}</span>
+                                    <span className='mb-1 text-xs text-slate-400'>one-time</span>
                                 </div>
                                 <div className="
                     mt-4
@@ -286,6 +284,7 @@ function Plan() {
 
                                 <button
                                     onClick={() => handlePayment(plan)}
+                                    disabled={Boolean(busyPlan) || plan.current}
                                     className={`
                     mt-5
                     w-full
@@ -318,7 +317,7 @@ function Plan() {
                           dark:text-slate-900
                         `
                                         }
-                  `}>   {plan.button}
+                  `}>   {busyPlan === plan.key ? "Opening checkout…" : plan.button}
 
                                 </button>
 
@@ -358,7 +357,7 @@ function Plan() {
                 </div>
 
                 <div className='mt-10 text-center text-[11px] text-slate-400 dark:text-slate-600'>
-                    Credits reset every month. Unused credits do not roll over.
+                    One-time payments. Nothing renews automatically.
                 </div>
 
             </div>

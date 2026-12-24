@@ -514,7 +514,6 @@ const agent=async (state)=>{
 
 
   const response=await model.invoke(messages)
-  console.log(response)
   
   return {
     messages:[

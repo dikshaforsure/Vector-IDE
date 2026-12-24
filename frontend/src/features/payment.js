@@ -1,21 +1,23 @@
 import { api } from "../utils/axios"
 
+const failure=(error,fallback)=>({error:error.response?.data?.message || fallback})
+
 export const createPayment=async (plan) => {
     try {
-        const {data}=await api.post("/api/payment/create",{plan})
+        const {data}=await api.post("/api/payment/create",{plan},{quiet:true})
         return data
     } catch (error) {
         console.log(error)
-        return null
+        return failure(error,"Couldn't start the payment. Try again.")
     }
 }
 
-export const verifyPayment=async ({razorpay_order_id,razorpay_payment_id,razorpay_signature}) => {
+export const verifyPayment=async (sessionId) => {
     try {
-        const {data}=await api.post("/api/payment/verify",{razorpay_order_id,razorpay_payment_id,razorpay_signature})
+        const {data}=await api.post("/api/payment/verify",{sessionId},{quiet:true})
         return data
     } catch (error) {
         console.log(error)
-        return null
+        return failure(error,"Couldn't confirm the payment yet. Refresh this page to try again.")
     }
 }

@@ -1,5 +1,5 @@
 import { signInWithPopup } from 'firebase/auth';
-import React, { useEffect } from 'react'
+import { useEffect } from 'react'
 import { FcGoogle } from "react-icons/fc";
 import { auth, googleProvider } from '../../firebase';
 import { login } from '../features/login';
@@ -17,44 +17,51 @@ import CreateProjectModal from '../components/CreateProjectModal';
 
 function Dashboard() {
     const [loading, setLoading] = useState(false)
+    const [loginError, setLoginError] = useState("")
     const [activeSession, setActiveSession] = useState("projects")
     const [loadingProjects, setLoadingProjects] = useState(false)
     const [openModal, setOpenModal] = useState(false)
     const [mobileSideBarOpen, setMobileSidebarOpen] = useState(false)
     const dispatch = useDispatch()
     const { userData } = useSelector(state => state.user)
-    const { projects, starredProjects } = useSelector(state => state.project)
+    const { projects } = useSelector(state => state.project)
     const handleLogin = async () => {
         setLoading(true)
-        const result = await signInWithPopup(auth, googleProvider)
-        const token = await result.user.getIdToken()
-        const data = await login(token)
-        dispatch(setUserData(data))
-        setLoading(false)
-
-    }
-
-    const fetchAllProjects = async () => {
-        setLoadingProjects(true)
-        const data = await getProjects()
-        dispatch(setProjects(data))
-        setLoadingProjects(false)
-    }
-
-    const fetchStarredProjects = async () => {
-        setLoadingProjects(true)
-        const data = await getStarredProjects()
-        dispatch(setProjects(data))
-        setLoadingProjects(false)
-    }
-
-    useEffect(() => {
-        if (activeSession == "projects") {
-            fetchAllProjects()
-        } else {
-            fetchStarredProjects()
+        setLoginError("")
+        try {
+            const result = await signInWithPopup(auth, googleProvider)
+            const data = await login(await result.user.getIdToken())
+            if (data) dispatch(setUserData(data))
+            else setLoginError("Couldn't sign you in. Try again.")
+        } catch (error) {
+            const closed = ["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(error.code)
+            const blocked = error.code === "auth/popup-blocked"
+            if (!closed) setLoginError(blocked ? "Your browser blocked the Google window. Allow pop-ups and try again." : "Couldn't sign you in. Try again.")
+        } finally {
+            setLoading(false)
         }
-    }, [activeSession,userData])
+    }
+
+    const userId = userData?._id
+    useEffect(() => {
+        if (!userId) return
+        // Ignores a slow answer for a list the user already left.
+        let current = true
+        const load = async () => {
+            setLoadingProjects(true)
+            const data = await (activeSession === "projects" ? getProjects() : getStarredProjects())
+            if (!current) return
+            dispatch(setProjects(data))
+            setLoadingProjects(false)
+        }
+        load()
+        return () => { current = false }
+    }, [activeSession, userId, dispatch])
+
+    const selectSession = (session) => {
+        setActiveSession(session)
+        setMobileSidebarOpen(false)
+    }
 
     if (!userData) {
         return (
@@ -84,7 +91,7 @@ function Dashboard() {
                         {loading ? "Signing in..." : "Continue with Google"}
                     </button>
 
-                    <p className='mt-5 text-[11px] text-slate-400 dark:text-slate-600'>By continuing you agree to our Terms & Privacy Policy.</p>
+                    {loginError && <p role="alert" className='mt-4 text-[13px] text-red-600 dark:text-red-400'>{loginError}</p>}
 
                 </div>
 
@@ -105,7 +112,7 @@ function Dashboard() {
                 />
                 <div className='flex min-h-0 flex-1'>
                     <div className='hidden md:block'>
-                        <SideBar activeSession={activeSession} setActiveSession={setActiveSession} />
+                        <SideBar activeSession={activeSession} setActiveSession={selectSession} />
                     </div>
 
                     {mobileSideBarOpen && (
@@ -123,7 +130,7 @@ function Dashboard() {
                                         <X size={18} />
                                     </button>
                                 </div>
-                                <SideBar activeSession={activeSession} setActiveSession={setActiveSession} />
+                                <SideBar activeSession={activeSession} setActiveSession={selectSession} />
                             </div>
                         </div>
                     )}
@@ -138,7 +145,7 @@ function Dashboard() {
  [scrollbar-width:thin] [scrollbar-color:rgba(100,116,139,0.35)_transparent] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-transparent [&::-webkit-scrollbar-thumb]:bg-clip-padding hover:[&::-webkit-scrollbar-thumb]:bg-slate-400 dark:[&::-webkit-scrollbar-thumb]:bg-white/10 dark:hover:[&::-webkit-scrollbar-thumb]:bg-white/20'
                     >
 
-                        <div
+                        <button
                             onClick={() => setMobileSidebarOpen(true)}
                             className="
                 mb-4
@@ -163,7 +170,7 @@ function Dashboard() {
                         >
 <Menu size={14}/>
 Menu
-                        </div>
+                        </button>
 
                         <div className=' mb-6
                 sm:mb-8
@@ -226,7 +233,7 @@ Menu
                                     className="animate-spin text-slate-400 dark:text-slate-500"
                                 />
                             </div>
-                        ) : projects?.length == 0 ? (
+                        ) : projects.length == 0 ? (
                             <div className='mb-8 flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white/40  px-4
                   py-12
                   sm:py-16
@@ -258,8 +265,8 @@ Menu
                   lg:grid-cols-3
                   xl:grid-cols-4
 '>
-                                {projects?.map((p, i) => (
-                                    <ProjectCard project={p} />
+                                {(activeSession === "starred" ? projects.filter((p) => p.starred) : projects).map((p) => (
+                                    <ProjectCard key={p._id} project={p} />
                                 ))}
                             </div>
                         )}
@@ -269,7 +276,6 @@ Menu
             </div>
 
             {openModal && <CreateProjectModal
-                open={openModal}
                 onClose={() => setOpenModal(false)}
             />}
 

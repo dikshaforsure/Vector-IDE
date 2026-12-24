@@ -8,10 +8,12 @@ const projectSchema=new mongoose.Schema({
     },
     name:{
         type:String,
-        required:true
+        required:true,
+        maxlength:100
     },
     description:{
-        type:String
+        type:String,
+        maxlength:1000
     },
     starred:{
         type:Boolean,
@@ -25,6 +27,8 @@ const projectSchema=new mongoose.Schema({
 },{
     timestamps:true
 })
+
+projectSchema.index({owner:1,updatedAt:-1})
 
 const Project=mongoose.model("Project",projectSchema)
 export default Project

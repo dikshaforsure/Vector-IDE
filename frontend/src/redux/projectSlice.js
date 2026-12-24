@@ -1,8 +1,7 @@
-import { createSlice, current } from "@reduxjs/toolkit";
-import { setStyle } from "motion";
+import { createSlice } from "@reduxjs/toolkit";
 
 const projectSlice=createSlice({
-    name:"user",
+    name:"project",
     initialState:{
         projects:[],
         currentProject:null
