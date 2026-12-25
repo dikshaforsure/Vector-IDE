@@ -1,10 +1,7 @@
 import { fail } from "../../../shared/http/errors.js"
-import redis from "../../../shared/redis/redis.js"
 import Project from "../models/project.model.js"
 
 const MAX_PROJECTS=50
-const CACHE_SECONDS=300
-const cacheKeys=(userId)=>[`projects-${userId}`,`starred-projects-${userId}`]
 
 export const createProject=async (req,res) => {
     try {
@@ -28,8 +25,6 @@ export const createProject=async (req,res) => {
         description
       })
 
-      await redis.del(...cacheKeys(userId))
-
       return res.status(201).json(project)
 
     } catch (error) {
@@ -44,17 +39,10 @@ export const getProjects=async (req,res) => {
         return res.status(401).json({message:"userid is required"})
       }
 
-      const key=`projects-${userId}`
-      let result=await redis.get(key)
-      if(result){
-        return res.status(200).json(JSON.parse(result))
-      }
 
       const projects=await Project.find({
         owner:userId
       }).sort({updatedAt:-1})
-      
-      await redis.set(key,JSON.stringify(projects),"EX",CACHE_SECONDS)
 
       return res.status(200).json(projects)
       
@@ -74,8 +62,6 @@ export const getProjectById=async (req,res) => {
       if(!project){
         return res.status(404).json({message:"project not found"})
       }
-      // Opening a project moves it to the top of the recent list.
-      await redis.del(...cacheKeys(userId))
       return res.status(200).json(project)
 
     } catch (error) {
@@ -91,17 +77,10 @@ export const getStarredProjects=async (req,res) => {
         return res.status(401).json({message:"userid is required"})
       }
 
-      const key=`starred-projects-${userId}`
-      let result=await redis.get(key)
-      if(result){
-        return res.status(200).json(JSON.parse(result))
-      }
       const projects=await Project.find({
         owner:userId,
         starred:true
       }).sort({updatedAt:-1})
-
-     await redis.set(key,JSON.stringify(projects),"EX",CACHE_SECONDS)
 
       return res.status(200).json(projects)
 
@@ -122,8 +101,6 @@ export const toggleStar=async (req,res) => {
       }
       project.starred=!project.starred
       await project.save()
-      await redis.del(...cacheKeys(userId))
-
       return res.status(200).json(project)
 
     } catch (error) {
@@ -148,8 +125,6 @@ export const deleteProject=async (req,res) => {
         method:"DELETE",
         headers:{"x-user-id":userId}
       }).catch((error)=>console.error("project files were not deleted:",error.message))
-
-      await redis.del(...cacheKeys(userId))
 
       return res.status(200).json(project)
 

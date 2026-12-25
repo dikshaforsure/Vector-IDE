@@ -9,7 +9,7 @@ const URL = "http://127.0.0.1:18080"
 const compose = path.join(import.meta.dirname, "docker-compose.yml")
 const exec = (...args) => execFileSync("docker", ["compose", "-f", compose, "exec", "-T", ...args]).toString().trim()
 const mongo = (db, script) => exec("mongo", "mongosh", "--quiet", db, "--eval", script)
-const redis = (...args) => exec("redis", "redis-cli", ...args)
+const hash = (text) => crypto.createHash("sha256").update(text).digest("hex")
 
 // Logging in needs Google, so the tests create two users and their sessions directly.
 const id = () => crypto.randomBytes(12).toString("hex")
@@ -39,8 +39,7 @@ before(() => {
         const email = `${user._id}@example.test`
         mongo("auth", `db.users.insertOne({_id:ObjectId("${user._id}"),firebaseUid:"${user._id}",name:"${user.name}",email:"${email}",credits:15})`)
         for (const session of user === alice ? [user.session, alicePhone] : [user.session]) {
-            redis("set", `session:${session}`, JSON.stringify({ _id: user._id, name: user.name, email, credits: 15 }), "EX", "600")
-            redis("sadd", `user-sessions:${user._id}`, session)
+            mongo("auth", `db.sessions.insertOne({_id:"${hash(session)}",user:ObjectId("${user._id}"),expiresAt:new Date(Date.now()+600000)})`)
         }
     }
 })
@@ -144,7 +143,7 @@ test("the file tree lists folders first", async () => {
 })
 
 test("returns the credits when the AI fails", async () => {
-    // The dummy key makes OpenRouter refuse the request.
+    // tests/fake-ai.mjs refuses this message.
     const reply = await call(alice, "POST", "/api/ai/chat", { projectId: project, message: "hi" })
     assert.equal(reply.status, 200)
     assert.match(reply.data, /event:start/)
@@ -153,6 +152,45 @@ test("returns the credits when the AI fails", async () => {
     // A second request reuses the connection, which once failed with an empty 400.
     assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, message: "hi" })).status, 200)
     assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, message: " " })).status, 400)
+})
+
+// Follows a task through its pauses, like the app does.
+const runTask = async (message) => {
+    const rounds = []
+    let body = { projectId: project, message }
+    while (body) {
+        const reply = await call(alice, "POST", "/api/ai/chat", body)
+        assert.equal(reply.status, 200)
+        rounds.push(reply.data)
+        const runId = /event:continue\ndata:{"runId":"(.+?)"}/.exec(reply.data)?.[1]
+        body = runId && { projectId: project, runId }
+        if (runId && rounds.length === 1) {
+            assert.equal((await call(bob, "POST", "/api/ai/chat", body)).status, 409)
+        }
+    }
+    return rounds
+}
+
+test("continues a long AI task after the time limit and charges once", async () => {
+    const rounds = await runTask(`build ${root}`)
+    assert.equal(rounds.length, 3)
+    assert.match(rounds[0], /event:file_created/)
+    assert.doesNotMatch(rounds[1] + rounds[2], /event:file_created/)
+    assert.match(rounds[2], /All done/)
+    assert.match(rounds[2], /event:done/)
+    assert.equal(await credits(alice), 5)
+    // A finished or already continued task can't be used again for free answers.
+    const used = /"runId":"(.+?)"/.exec(rounds[0])[1]
+    assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, runId: used })).status, 409)
+    assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, runId: { $ne: null } })).status, 409)
+})
+
+test("gives up on an AI that never answers and returns the credits", async () => {
+    mongo("auth", `db.users.updateOne({_id:ObjectId("${alice._id}")},{$set:{credits:15}})`)
+    const rounds = await runTask("stuck")
+    assert.equal(rounds.length, 2)
+    assert.match(rounds[1], /credits were returned/)
+    assert.equal(await credits(alice), 15)
 })
 
 test("refuses the AI without enough credits", async () => {
@@ -180,6 +218,14 @@ test("adds paid credits once, on every device, and only for signed events", asyn
 test("deleting a project deletes its files", async () => {
     assert.equal((await call(alice, "DELETE", `/api/project/${project}`)).status, 200)
     assert.equal(mongo("file", `db.files.countDocuments({projectId:ObjectId("${project}"),owner:ObjectId("${alice._id}")})`), "0")
+})
+
+test("refuses an expired session", async () => {
+    const old = crypto.randomUUID()
+    mongo("auth", `db.sessions.insertOne({_id:"${hash(old)}",user:ObjectId("${alice._id}"),expiresAt:new Date(Date.now()-1000)})`)
+    assert.equal((await call({ session: old }, "GET", "/api/me")).status, 401)
+    // The database holds only a hash, which is useless as a cookie.
+    assert.equal((await call({ session: hash(alice.session) }, "GET", "/api/me")).status, 401)
 })
 
 test("logout ends only this session", async () => {

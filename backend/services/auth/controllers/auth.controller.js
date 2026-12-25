@@ -2,8 +2,8 @@ import { fail } from "../../../shared/http/errors.js"
 import { app } from "../config/firebase.js"
 import { getAuth } from "firebase-admin/auth"
 import User from "../models/user.model.js"
+import Session from "../models/session.model.js"
 import crypto from "crypto"
-import redis from "../../../shared/redis/redis.js"
 
 const SESSION_SECONDS = 7 * 24 * 60 * 60
 
@@ -13,26 +13,7 @@ const cookieOptions = () => ({
   sameSite: "lax"
 })
 
-const sessionData = (user) => JSON.stringify({
-  name: user.name,
-  _id: user._id,
-  email: user.email,
-  avatar: user.avatar,
-  credits: user.credits
-})
-
-const sessionKey = (sessionId) => `session:${sessionId}`
-const userSessionsKey = (userId) => `user-sessions:${userId}`
-
-// Updates the copy of the user held by every device they are logged in on.
-const refreshSessions = async (user) => {
-  const sessionIds = await redis.smembers(userSessionsKey(user._id))
-  await Promise.all(sessionIds.map(async (sessionId) => {
-    // XX: never recreate a session that expired or was logged out.
-    const updated = await redis.set(sessionKey(sessionId), sessionData(user), "KEEPTTL", "XX")
-    if (!updated) await redis.srem(userSessionsKey(user._id), sessionId)
-  }))
-}
+const hash = (sessionId) => crypto.createHash("sha256").update(sessionId).digest("hex")
 
 const validAmount = (value) => Number.isInteger(value) && value > 0
 
@@ -69,9 +50,11 @@ export const login = async (req, res) => {
     }
 
     const sessionId = crypto.randomUUID()
-    await redis.set(sessionKey(sessionId), sessionData(user), "EX", SESSION_SECONDS)
-    await redis.sadd(userSessionsKey(user._id), sessionId)
-    await redis.expire(userSessionsKey(user._id), SESSION_SECONDS)
+    await Session.create({
+      _id: hash(sessionId),
+      user: user._id,
+      expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000)
+    })
 
     res.cookie("session", sessionId, { ...cookieOptions(), maxAge: SESSION_SECONDS * 1000 })
     return res.status(200).json(user)
@@ -84,7 +67,7 @@ export const logout = async (req, res) => {
   try {
     const sessionId = req.cookies?.session
     if (sessionId) {
-      await redis.del(sessionKey(sessionId))
+      await Session.deleteOne({ _id: hash(sessionId) })
     }
     res.clearCookie("session", cookieOptions())
     return res.status(200).json({ message: "Logout successfully" })
@@ -94,6 +77,21 @@ export const logout = async (req, res) => {
   }
 }
 
+
+// Internal: called by the gateway and the terminal, never exposed by the gateway.
+export const getSession = async (req, res) => {
+  try {
+    const sessionId = decodeURIComponent(req.headers["x-session-id"] || "")
+    const session = await Session.findOne({ _id: hash(sessionId), expiresAt: { $gt: new Date() } })
+      .populate("user", "name email avatar credits")
+    if (!session?.user) {
+      return res.status(401).json({ message: "session not found" })
+    }
+    return res.status(200).json(session.user)
+  } catch (error) {
+    return fail(res,"get session error",error)
+  }
+}
 
 // Internal: called by the AI service, never exposed by the gateway.
 export const deductCredits = async (req, res) => {
@@ -111,8 +109,6 @@ export const deductCredits = async (req, res) => {
     if (!user) {
       return res.status(402).json({ message: "insufficient credits" })
     }
-    // The credits are already spent; a stale session must not fail the request.
-    await refreshSessions(user).catch((error) => console.error("session refresh failed", error.message))
     return res.status(200).json({ credits: user.credits })
   } catch (error) {
     return fail(res,"deduct credits",error)
@@ -121,20 +117,17 @@ export const deductCredits = async (req, res) => {
 
 // Internal: called by the payment service, never exposed by the gateway.
 export const addCredits = async (req, res) => {
-  let user
   try {
     const { userId, credits } = req.body
     if (typeof userId !== "string" || !validAmount(credits)) {
       return res.status(400).json({ message: "userId and a positive amount are required" })
     }
-    user = await User.findByIdAndUpdate(userId, { $inc: { credits } }, { returnDocument: "after" })
+    const user = await User.findByIdAndUpdate(userId, { $inc: { credits } }, { returnDocument: "after" })
     if (!user) {
       return res.status(404).json({ message: "user not found" })
     }
+    return res.status(200).json({ credits: user.credits })
   } catch (error) {
     return fail(res,"add credits",error)
   }
-  // The credits are saved; a stale session must not make the caller retry.
-  await refreshSessions(user).catch((error) => console.log("session refresh failed", error.message))
-  return res.status(200).json({ credits: user.credits })
 }

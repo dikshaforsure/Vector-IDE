@@ -504,7 +504,7 @@ const tools=fileTools({projectId,userId})
 
 const model=llm.bindTools(tools)
 
-const agent=async (state)=>{
+const agent=async (state,config)=>{
   const allMessages=state.messages || []
   const recentMessages=getRecentMessages(allMessages)
   const messages=[
@@ -513,7 +513,7 @@ const agent=async (state)=>{
   ]
 
 
-  const response=await model.invoke(messages)
+  const response=await model.invoke(messages,{signal:config.signal})
   
   return {
     messages:[

@@ -6,11 +6,11 @@ import os from "os"
 import path from "path"
 import fs from "fs/promises"
 import pty from "node-pty"
-import redis from "../../shared/redis/redis.js"
 const port = process.env.PORT || 8005
 const app = express()
 app.use(express.json())
 
+const authServiceUrl = process.env.AUTH_SERVICE || "http://localhost:8001"
 const fileServiceUrl = process.env.FILE_SERVICE_URL || "http://localhost:8003"
 
 const WORKSPACE_ROOT = path.join(os.tmpdir(), "vertex-ai")   // c://temp/vertex-ai/1243
@@ -32,9 +32,10 @@ const io = new Server(server, {
 io.use(async (socket, next) => {
   try {
     const sessionId = /(?:^|;\s*)session=([^;]+)/.exec(socket.handshake.headers.cookie || "")?.[1]
-    const session = sessionId && await redis.get(`session:${sessionId}`)
-    if (!session) return next(new Error("unauthorized"))
-    socket.data.userId = String(JSON.parse(session)._id)
+    if (!sessionId) return next(new Error("unauthorized"))
+    const response = await fetch(`${authServiceUrl}/session`, { headers: { "x-session-id": sessionId } })
+    if (!response.ok) return next(new Error("unauthorized"))
+    socket.data.userId = String((await response.json())._id)
     next()
   } catch (error) {
     next(new Error("unauthorized"))

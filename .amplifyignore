@@ -1,0 +1,4 @@
+*.pdf
+tests/
+.github/
+backend/services/terminal/

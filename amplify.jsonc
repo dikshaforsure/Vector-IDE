@@ -1,0 +1,9 @@
+{
+  // Runs the frontend and backend together on AWS Amplify. See DEPLOY.md.
+  "name": "vector-ide",
+  "deploy": {
+    "install": "sh amplify.sh install",
+    "build": "sh amplify.sh build",
+    "output_directory": ".amplify"
+  }
+}

@@ -27,6 +27,8 @@ const terminalService = process.env.TERMINAL_SERVICE
 
 const app = express()
 app.disable("x-powered-by")
+// How many proxies the host puts in front, so that req.ip is the visitor and can't be faked.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 0)
 app.use(securityHeaders)
 app.use(cors({
     origin: process.env.FRONTEND_URL || false,
@@ -88,7 +90,7 @@ if (process.env.FRONTEND_DIST) {
     // Client-side routes such as /project/:id
     app.use((req, res, next) => {
         if (req.method !== "GET" || !req.accepts("html")) return next()
-        res.sendFile(path.join(dist, "index.html"))
+        res.sendFile("index.html", { root: dist })
     })
 } else {
     app.get("/", (req, res) => {
@@ -98,6 +100,6 @@ if (process.env.FRONTEND_DIST) {
 
 app.use(errorHandler)
 
-server.listen(port, "0.0.0.0", () => {
+server.listen(port, process.env.HOST || "0.0.0.0", () => {
     console.log(`gateway started at ${port}`)
 })

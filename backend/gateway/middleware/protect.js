@@ -1,5 +1,6 @@
 import { fail } from "../../shared/http/errors.js"
-import redis from "../../shared/redis/redis.js"
+
+const authService=process.env.AUTH_SERVICE || "http://localhost:8001"
 
 export const protect=async (req,res,next) => {
     try {
@@ -8,12 +9,17 @@ export const protect=async (req,res,next) => {
             return res.status(401).json({message:"unauthorized"})
         }
 
-        const result=await redis.get(`session:${sessionId}`)
-         if(!result){
+        const response=await fetch(`${authService}/session`,{
+            headers:{"x-session-id":encodeURIComponent(sessionId)},
+            signal:AbortSignal.timeout(15000)
+        })
+        if(response.status===401){
             return res.status(401).json({message:"session not found"})
         }
-        const data=JSON.parse(result)
-        req.user=data
+        if(!response.ok){
+            throw new Error(`auth service answered ${response.status}`)
+        }
+        req.user=await response.json()
         next()
     } catch (error) {
         return fail(res,"protect middleware error",error)

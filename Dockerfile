@@ -1,10 +1,10 @@
-# One image with the frontend, gateway and services (no terminal). Used by render.yaml.
+# One image with the frontend, gateway and services (no terminal). Used by the tests, and for any host that runs containers.
 FROM node:22-slim AS frontend
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend ./
-# Public Firebase web key, not a secret. Render passes it in as a build argument.
+# Public Firebase web key, not a secret. Passed in as a build argument.
 ARG VITE_FIREBASE_API_KEY
 RUN test -n "$VITE_FIREBASE_API_KEY" || (echo "VITE_FIREBASE_API_KEY is not set" && exit 1)
 RUN npm run build
@@ -31,7 +31,7 @@ RUN mkdir /app/cache && chown node /app/cache
 USER node
 ENV NODE_ENV=production NODE_COMPILE_CACHE=/app/cache
 # Placeholder settings: this only loads the code once so that later starts are faster.
-RUN MONGODB_URI=mongodb://127.0.0.1:1 REDIS_URL=redis://127.0.0.1:1 OPENROUTER_API_KEY=x \
+RUN MONGODB_URI=mongodb://127.0.0.1:1 OPENROUTER_API_KEY=x \
     node start-all.js --warmup
 EXPOSE 10000
 CMD ["node", "start-all.js"]

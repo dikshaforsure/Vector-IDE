@@ -91,19 +91,30 @@ function AiChat({ projectId, reloadTree }) {
         setLoading(true)
         request.current = new AbortController()
         try {
-            const response = await fetch(`${serverUrl}/api/ai/chat`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-                credentials: "include",
-                body: JSON.stringify({ projectId, message: text, history }),
-                signal: request.current.signal
-            })
-            if (response.status === 401) return emit("logged-out")
-            if (!response.ok) {
-                const data = await response.json().catch(() => null)
-                throw new Error(data?.message || "The AI request failed. Try again.")
+            // The server pauses long tasks before its time limit. Each round continues the last one.
+            let body = { projectId, message: text, history }
+            while (body) {
+                const response = await fetch(`${serverUrl}/api/ai/chat`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+                    credentials: "include",
+                    body: JSON.stringify(body),
+                    signal: request.current.signal
+                })
+                if (response.status === 401) return emit("logged-out")
+                if (!response.ok) {
+                    const data = await response.json().catch(() => null)
+                    throw new Error(data?.message || "The AI request failed. Try again.")
+                }
+                let finished = false
+                body = null
+                await readEvents(response.body, (type, data) => {
+                    if (type === "continue") body = { projectId, runId: data.runId }
+                    if (type === "done" || type === "error") finished = true
+                    onEvent(type, data)
+                })
+                if (!body && !finished) throw new Error("The connection was lost. The changes so far are saved.")
             }
-            await readEvents(response.body, onEvent)
             // Each message costs credits, so show the new balance.
             const user = await me()
             if (user) dispatch(setUserData(user))

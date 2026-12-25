@@ -1,0 +1,2 @@
+# Runs in Linux builds, also when uploaded from Windows.
+*.sh text eol=lf
