@@ -51,7 +51,7 @@ test("serves the app, client-side routes and security headers", async () => {
     const page = await call(null, "GET", "/project/anything", null, { accept: "text/html" })
     assert.equal(page.status, 200)
     assert.match(page.data, /id="root"/)
-    assert.match(page.headers.get("content-security-policy"), /frame-ancestors 'none'/)
+    assert.match(page.headers.get("content-security-policy"), /frame-ancestors https:\/\/dikshaa\.me https:\/\/www\.dikshaa\.me;/)
     assert.equal(page.headers.get("x-content-type-options"), "nosniff")
     assert.equal(page.headers.get("x-powered-by"), null)
 })
