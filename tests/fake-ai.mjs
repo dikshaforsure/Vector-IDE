@@ -28,7 +28,7 @@ http.createServer(async (req, res) => {
     const { messages, tools = [] } = JSON.parse(body)
     const names = tools.map((tool) => tool.function.name)
     const users = messages.filter((message) => message.role === "user").map(textOf)
-    const task = users.findLast((text) => !text.startsWith("Your last reply took too long")) || ""
+    const task = users.findLast((text) => !text.startsWith("Your last reply")) || ""
     const taskAt = messages.findLastIndex((message) => message.role === "user" && textOf(message) === task)
     const results = messages.slice(taskAt).filter((message) => message.role === "tool").map(textOf)
 
@@ -40,6 +40,13 @@ http.createServer(async (req, res) => {
         return send(200, callTools(["mark_answer", { result: answer.includes("adds one") ? "understood" : "not yet", feedback: "Look at count()." }]))
     }
     if (task === "hi") return send(401, { error: { message: "No auth credentials found", code: 401 } })
+    if (task === "silent") return send(200, reply({ content: "" }))
+    if (task === "long") {
+        const retried = users.at(-1).startsWith("Your last reply was too long")
+        const answer = reply({ content: retried ? "Short answer" : "Half an ans" })
+        if (!retried) answer.choices[0].finish_reason = "length"
+        return send(200, answer)
+    }
     if (task === "talk") return send(200, reply({ content: `tools: ${names.join(",")}` }))
     if (task.startsWith("plan")) return send(200, callTools(["propose_plan", PLAN]))
     // "tool {json}" makes the AI misbehave: it calls exactly those tools, then repeats the results.

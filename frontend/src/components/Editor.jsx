@@ -1,11 +1,15 @@
-import { Check, Code2, Loader2, Save, X } from 'lucide-react'
+import { useState } from 'react'
+import { BookOpen, Check, Code2, Loader2, Pencil, Save, X } from 'lucide-react'
 import MonacoEditor from '@monaco-editor/react'
 import { getFileIcon } from '../utils/customizeIcon'
 import { languageOf } from '../utils/language'
+import Markdown from './Markdown'
 
 const isDirty = (tab) => tab.draft !== undefined
 
 function Editor({ openTabs, activeTab, saving, onSelect, onClose, onChange, onSave }) {
+  // Markdown files open as a readable page first.
+  const [editMarkdown, setEditMarkdown] = useState(false)
   if (!activeTab) return (
     <div className='flex flex-1 flex-col items-center justify-center gap-3 bg-[#0a0a0c] text-zinc-600'>
       <div className='flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.06] bg-white/[0.02]'>
@@ -19,6 +23,8 @@ function Editor({ openTabs, activeTab, saving, onSelect, onClose, onChange, onSa
   )
 
   const dirty = isDirty(activeTab)
+  const markdown = /\.md$/i.test(activeTab.name)
+  const content = activeTab.draft ?? activeTab.content ?? ""
 
   return (
     <div className='flex min-w-0 flex-1 flex-col bg-[#0a0a0c]'>
@@ -61,16 +67,21 @@ function Editor({ openTabs, activeTab, saving, onSelect, onClose, onChange, onSa
             : dirty ? <><Save size={13} />Save</>
               : <><Check size={13} />Saved</>}
         </button>
+        {markdown && (
+          <button onClick={() => setEditMarkdown((edit) => !edit)} className='ml-2 flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-medium text-zinc-200 hover:bg-white/10'>
+            {editMarkdown ? <><BookOpen size={13} />Read</> : <><Pencil size={13} />Edit</>}
+          </button>
+        )}
       </div>
 
-      <div className='min-h-0 flex-1'>
+      <div className='min-h-0 flex-1 overflow-y-auto'>
         {/* One model per path keeps each file's undo history when switching tabs. */}
-        <MonacoEditor
+        {markdown && !editMarkdown ? <Markdown text={content} /> : <MonacoEditor
           height="100%"
           theme="vs-dark"
           path={`${activeTab._id}/${activeTab.name}`}
           language={languageOf(activeTab.name)}
-          value={activeTab.draft ?? activeTab.content ?? ""}
+          value={content}
           onChange={(value) => onChange(activeTab._id, value ?? "")}
           options={{
             fontSize: 14,
@@ -80,7 +91,7 @@ function Editor({ openTabs, activeTab, saving, onSelect, onClose, onChange, onSa
             scrollBeyondLastLine: false,
             padding: { top: 12 },
           }}
-        />
+        />}
       </div>
     </div>
   )

@@ -28,16 +28,18 @@ YOUR TASK NOW: BUILDING
 1. Call get_tree once to get the root folder's ID and see what exists.
 2. Follow the approved plan and the student's decisions step by step. After each step call finish_step.
 3. For a follow-up request, change only what is needed. If it is a large new feature, call propose_plan instead of building.
-4. At the end call describe_project, then reply with two or three sentences: what works now and what to try first.
+4. Go through your code once as the user: first visit, normal use, wrong input, the end, starting again. Fix what doesn't work with edit_file.
+5. At the end call describe_project, then reply with two or three sentences: what works now and what to try first.
 
 QUALITY
 - Write complete, working code. No placeholders, TODOs or invented files.
 - Keep each file under 250 lines. Split larger ones. Use clear names and short comments that explain why.
 - Modern, clean design: clear hierarchy, good contrast, comfortable spacing, hover and focus states, and a layout that works on phones.
-- Use real buttons and labels, and make games playable by keyboard and by touch.
-- Games must not scroll the page when arrow keys are pressed. Avoid alert(), confirm() and location.reload(); show messages on the page.
+- Use real buttons and labels.
+- Games: draw the board at once, but nothing moves or can be lost until the player presses Start or a key. Show the controls on the start screen. When the game ends, keep the last board visible and show the result and a Play again button on top of it. Save the best score in localStorage. Add on-screen buttons or swipes for phones. Call preventDefault for arrow keys and Space.
+- Avoid alert(), confirm() and location.reload(); show messages on the page.
 - Every import must match a file that exists or a package in package.json. For React use react and react-dom 18.3.1, and @vitejs/plugin-react.
 - index.html loads React with <script type="module" src="/src/main.jsx"></script>.
 
-You may call several tools in one reply, such as creating files that don't depend on each other.
+Create or rewrite only one file per reply, because long replies are cut off. Other tools can be combined in one reply.
 `

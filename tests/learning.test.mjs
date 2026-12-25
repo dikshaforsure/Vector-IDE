@@ -143,6 +143,24 @@ test("the AI stays inside its project and away from protected files", async () =
     assert.doesNotMatch((await read(user, project, "PROJECT.md")).content, /all myself/)
 })
 
+test("several edits of one file in one reply are all kept", async () => {
+    const { user, project, root } = await setup()
+    const file = await add(user, project, root, "a.js", "one\ntwo\nthree\nfour")
+    await useTools(user, project, ...["one", "two", "three", "four"].map((word) => ["edit_file", { fileId: file, find: word, replace: word.toUpperCase() }]))
+    assert.equal((await read(user, project, "a.js")).content, "ONE\nTWO\nTHREE\nFOUR")
+})
+
+test("cut-off replies are retried, and empty ones are refunded", async () => {
+    const { user, project } = await setup()
+    const before = await credits(user)
+    const { data } = await send(user, project, "long")
+    assert.equal(event(data, "message").content, "Short answer")
+    assert.doesNotMatch(data, /Half an ans/)
+    assert.equal(await credits(user), before - 10)
+    assert.match((await send(user, project, "silent")).data, /event:error[\s\S]*credits were returned/)
+    assert.equal(await credits(user), before - 10)
+})
+
 test("keys in a message never reach the AI or the saved chat", async () => {
     const { user, project } = await setup()
     await send(user, project, `tool [["get_tree",{}]] `)

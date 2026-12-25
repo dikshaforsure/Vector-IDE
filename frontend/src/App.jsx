@@ -11,6 +11,7 @@ import { on } from './utils/events'
 
 // Loaded only when opened, so the first page doesn't download the editor.
 const ProjectPage = lazy(() => import('./pages/ProjectPage'))
+const SharedProject = lazy(() => import('./pages/SharedProject'))
 const Plan = lazy(() => import('./pages/Plan'))
 
 const Loading = () => (
@@ -46,6 +47,7 @@ function App() {
           <Routes>
             <Route path='/' element={<Dashboard />} />
             <Route path='/project/:id' element={<RequireUser><ProjectPage /></RequireUser>} />
+            <Route path='/p/:slug' element={<SharedProject />} />
             <Route path='/plan' element={<RequireUser><Plan /></RequireUser>} />
             <Route path='*' element={<Navigate to="/" replace />} />
           </Routes>

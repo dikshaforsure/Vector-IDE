@@ -271,6 +271,9 @@ export const chat = async (req, res) => {
             }
         }
 
+        // An empty reply is a failure, so the credits go back.
+        if (!run.delivered) throw new Error("the AI's reply was empty")
+
         const done = { success: true }
         if (run.task.changed) {
             done.document = await updateDocument(scope)

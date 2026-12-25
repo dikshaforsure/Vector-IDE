@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, deploy/render]
+    branches: [main, deploy/render, phase-2]
   pull_request:
 
 permissions:
@@ -33,6 +33,6 @@ jobs:
         with:
           node-version: 22
       - run: docker compose -f tests/docker-compose.yml up -d --build --wait
-      - run: node --test tests/api.test.mjs
+      - run: node --test tests/api.test.mjs tests/learning.test.mjs
       - if: failure()
         run: docker compose -f tests/docker-compose.yml logs app

@@ -1,8 +1,8 @@
 import { useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { motion } from "motion/react"
-import { Code2, Eye } from 'lucide-react'
-function TopBar({showPreview,setShowPreview}) {
+import { Code2, Eye, Share2 } from 'lucide-react'
+function TopBar({showPreview,setShowPreview,onShare}) {
     const { currentProject } = useSelector(state => state.project)
    
     return (
@@ -25,6 +25,9 @@ function TopBar({showPreview,setShowPreview}) {
 
             </div>
             <div className='flex items-center gap-1.5'>
+                <button onClick={onShare} className='flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium text-zinc-200 hover:bg-white/10 hover:text-white'>
+                    <Share2 size={14} />Share
+                </button>
                 <motion.button
                     whileHover={{ scale: 1.05 }}
                     whileTap={{ scale: 0.95 }}

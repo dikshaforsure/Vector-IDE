@@ -127,8 +127,9 @@ export const messagePage = (title, detail) => {
     return `<!doctype html>${page.documentElement.outerHTML}`
 }
 
-export const buildPreview = async (tree) => {
-    const files = collectFiles(tree)
+// "project" is a file tree, or a Map of paths and contents for a shared project.
+export const buildPreview = async (project, storage) => {
+    const files = project instanceof Map ? project : collectFiles(project)
     const htmlPath = files.has("index.html") ? "index.html" : [...files.keys()].find((path) => path.endsWith("/index.html"))
     if (!htmlPath) {
         return messagePage("No index.html found", "The preview works with React + Vite projects and plain HTML, CSS and JavaScript.")
@@ -214,7 +215,7 @@ export const buildPreview = async (tree) => {
     }
 
     const setup = page.createElement("script")
-    setup.textContent = runtime
+    setup.textContent = (storage ? `window.previewStorage = ${inlineJson(storage)};\n` : "") + inlineScript(runtime)
     page.head.prepend(setup)
     return `<!doctype html>${page.documentElement.outerHTML}`
 }

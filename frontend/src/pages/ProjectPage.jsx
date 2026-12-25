@@ -13,6 +13,7 @@ import Preview from '../components/Preview'
 import Editor from '../components/Editor'
 import BottomPanel from '../components/BottomPanel'
 import AiChat from '../components/AiChat'
+import ShareModal from '../components/ShareModal'
 
 // Without a terminal service (as on the live site) the terminal is hidden.
 const terminalEnabled = Boolean(import.meta.env.VITE_TERMINAL_SERVICE_URL)
@@ -33,6 +34,7 @@ function ProjectPage() {
   const [openTabs, setOpenTabs] = useState([])
   const [activeId, setActiveId] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [showBottomPanel, setShowBottomPanel] = useState(true)
   const latestLoad = useRef(0)
   const dispatch = useDispatch()
@@ -43,12 +45,13 @@ function ProjectPage() {
     const load = ++latestLoad.current
     const data = await getTree(id)
     // The AI can trigger several reloads at once; only the newest answer counts.
-    if (!data || load !== latestLoad.current) return
+    if (!data || load !== latestLoad.current) return data
     setTree(data)
     const files = new Map(filesIn(data).map((file) => [file._id, file]))
     setOpenTabs((tabs) => tabs
       .filter((tab) => files.has(tab._id))
       .map((tab) => ({ ...files.get(tab._id), draft: tab.draft })))
+    return data
   }, [id])
 
   useEffect(() => {
@@ -127,7 +130,9 @@ function ProjectPage() {
       <TopBar
         showPreview={showPreview}
         setShowPreview={(setShowPreview)}
+        onShare={() => setSharing(true)}
       />
+      {sharing && <ShareModal projectId={id} tree={tree} hasDrafts={hasDrafts} onClose={() => setSharing(false)} />}
 
       <div className='flex flex-1  overflow-hidden'>
         <div className='hidden md:block'>
@@ -291,8 +296,13 @@ function ProjectPage() {
           <AnimatePresence initial={false}>
             {showAiChat && (
               <AiChat
+                key={id}
                 projectId={id}
                 reloadTree={loadTree}
+                onBuilt={() => {
+                  setShowPreview(true)
+                  setMobilePane("editor")
+                }}
               />
             )}
           </AnimatePresence>

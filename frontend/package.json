@@ -16,6 +16,7 @@
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
     "axios": "^1.19.0",
+    "fflate": "^0.8.4",
     "firebase": "^12.17.1",
     "lucide-react": "^1.32.0",
     "motion": "^13.1.0",

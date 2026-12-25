@@ -1,7 +1,7 @@
 import axios from "axios";
 import { emit } from "./events";
 
-// Empty means the API is on the same domain as the page, as it is on Render.
+// Empty means the API is on the same domain as the page, as it is on the live site.
 export const serverUrl=(import.meta.env.VITE_SERVER_URL || "").replace(/\/+$/,"")
 
 export const api=axios.create({

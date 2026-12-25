@@ -78,11 +78,13 @@ export const publish=async (req,res)=>{
             return res.status(413).json({message:"Shared projects can be up to 2 MB."})
         }
 
+        // Numbers keep one AI task together on the page without showing its real ID.
+        const batches=[...new Set(changes.map((change)=>change.batch))]
         const content={
             title:project.name,author,show,files:files.map(({path,content})=>({path,content})),
             document:show.document?hideSecrets(all.find((file)=>file.path===DOCUMENT)?.content):"",
             history:changes.filter((change)=>!change.undone).slice(0,MAX_HISTORY)
-                .map(({createdAt,actor,action,name,linesAdded,linesRemoved})=>({date:createdAt,actor,action,name,linesAdded,linesRemoved})),
+                .map(({createdAt,batch,actor,action,name,linesAdded,linesRemoved})=>({date:createdAt,batch:String(batches.indexOf(batch)+1),actor,action,name,linesAdded,linesRemoved})),
             viva:(viva?.questions || []).filter((item)=>item.result).map(({question,answer,result})=>({question,answer,result})),
             vivaDate:viva?.createdAt,
             publishedAt:new Date()

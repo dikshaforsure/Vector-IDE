@@ -12,7 +12,7 @@ const publicationSchema=new mongoose.Schema({
     files:[{ _id:false, path:String, content:String }],
     show:{ document:Boolean, history:Boolean, viva:Boolean },
     document:String,
-    history:[{ _id:false, date:Date, actor:String, action:String, name:String, linesAdded:Number, linesRemoved:Number }],
+    history:[{ _id:false, date:Date, batch:String, actor:String, action:String, name:String, linesAdded:Number, linesRemoved:Number }],
     viva:[{ _id:false, question:String, answer:String, result:String }],
     vivaDate:Date,
     // Hashed visitors who reported it. Enough reports hide it until an admin has looked.

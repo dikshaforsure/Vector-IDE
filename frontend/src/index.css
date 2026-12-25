@@ -1,2 +1,5 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* Dark scrollbars and form controls. */
+:root { color-scheme: dark; }

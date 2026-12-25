@@ -1,10 +1,14 @@
-import { SystemMessage, isAIMessage, isToolMessage } from "@langchain/core/messages"
+import { HumanMessage, SystemMessage, isAIMessage, isToolMessage } from "@langchain/core/messages"
 import { MessagesAnnotation, StateGraph } from "@langchain/langgraph"
 import { ToolNode } from "@langchain/langgraph/prebuilt"
 import llm from "../utils/llm.js"
 import { BUILD_PROMPT, PLAN_PROMPT } from "./prompt.js"
 
 const MAX_MESSAGES = 30
+const CUT_OFF = "Your last reply was too long and was cut off, so nothing in it was used. Create or change only one file in this reply."
+
+// The reply hit the length limit before it held anything usable.
+const isCutOff = (reply) => !reply.tool_calls?.length && (reply.response_metadata?.finish_reason === "length" || reply.invalid_tool_calls?.length)
 
 // Long tasks drop their oldest steps, but never the request itself (at taskIndex).
 export const recentMessages = (messages, taskIndex) => {
@@ -23,7 +27,10 @@ export const graph = ({ tools, canWrite, taskIndex }) => {
     const prompt = new SystemMessage(canWrite ? BUILD_PROMPT : PLAN_PROMPT)
 
     const agent = async (state, config) => {
-        const reply = await model.invoke([prompt, ...recentMessages(state.messages, taskIndex)], { signal: config.signal })
+        const messages = [prompt, ...recentMessages(state.messages, taskIndex)]
+        let reply = await model.invoke(messages, { signal: config.signal })
+        if (isCutOff(reply)) reply = await model.invoke([...messages, new HumanMessage(CUT_OFF)], { signal: config.signal })
+        if (isCutOff(reply)) throw new Error("the AI's reply was cut off twice")
         // LangGraph replaces messages and skips tool calls whose IDs it has seen, so an AI provider
         // that repeats its IDs would make the task stop halfway.
         reply.id = crypto.randomUUID()

@@ -1,6 +1,10 @@
 // Runs inside the preview iframe. It is inserted as text, so it can't import anything.
 window.preview = (() => {
+    // Read by checkPreview.js and SharedProject.jsx. This frame has no origin of its own to name.
+    const tell = (data) => window.parent.postMessage({ from: "vector-preview", ...data }, "*")
+
     const showError = (message) => {
+        tell({ error: String(message) })
         let box = document.getElementById("__preview_error")
         if (!box) {
             box = document.createElement("pre")
@@ -12,14 +16,16 @@ window.preview = (() => {
     }
 
     // The sandbox has no storage of its own, so give projects one that lasts until the next reload.
+    // On a shared page, the page around this frame keeps localStorage for the next visit.
     for (const name of ["localStorage", "sessionStorage"]) {
-        const data = new Map()
+        const data = new Map(name === "localStorage" ? Object.entries(window.previewStorage || {}) : [])
+        const save = () => name === "localStorage" && tell({ storage: Object.fromEntries(data) })
         Object.defineProperty(window, name, {
             value: {
                 getItem: (key) => data.has(String(key)) ? data.get(String(key)) : null,
-                setItem: (key, value) => { data.set(String(key), String(value)) },
-                removeItem: (key) => { data.delete(String(key)) },
-                clear: () => data.clear(),
+                setItem: (key, value) => { data.set(String(key), String(value)); save() },
+                removeItem: (key) => { data.delete(String(key)); save() },
+                clear: () => { data.clear(); save() },
                 key: (index) => [...data.keys()][index] ?? null,
                 get length() { return data.size },
             },
@@ -62,5 +68,13 @@ window.preview = (() => {
         load(entry)
     }
 
-    return { run: (project) => runModules(project).catch((error) => showError(error.message)) }
+    let running = Promise.resolve()
+    window.addEventListener("load", async () => {
+        await running
+        await new Promise((resolve) => setTimeout(resolve, 1500))
+        const visible = document.body.innerText.trim() || document.querySelector("canvas, img, svg, video, input, button")
+        tell({ ready: true, blank: !visible })
+    })
+
+    return { run: (project) => { running = runModules(project).catch((error) => showError(error.message)) } }
 })()

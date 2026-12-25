@@ -17,14 +17,14 @@ const PROTECTED = `${DOCUMENT} is written by the app. Use describe_project inste
 // What the AI may do is decided here, in code. A prompt can be talked around; a missing tool can't.
 export const buildTools = ({ files, canWrite, savePlan, saveOverview }) => {
     let deletes = 0
+    let previous = Promise.resolve()
 
+    // LangGraph starts all tools of a reply at once. They wait for each other here, because two
+    // edits of the same file at the same time would lose one of them.
     // Failures go back to the AI as a result it can react to.
-    const make = (name, description, schema, run) => tool(async (input) => {
-        try {
-            return await run(input)
-        } catch (error) {
-            return JSON.stringify({ success: false, error: error.message })
-        }
+    const make = (name, description, schema, run) => tool((input) => {
+        previous = previous.then(() => run(input)).catch((error) => JSON.stringify({ success: false, error: error.message }))
+        return previous
     }, { name, description, schema })
 
     const readable = async (id) => {

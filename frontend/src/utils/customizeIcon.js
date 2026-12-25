@@ -33,6 +33,7 @@ const map={
     png: { icon: ImageIcon, color: "text-green-400" },
     jpg: { icon: ImageIcon, color: "text-green-400" },
     jpeg: { icon: ImageIcon, color: "text-green-400" },
+    md: { icon: FileText, color: "text-sky-300" },
     txt: { icon: FileText, color: "text-zinc-400" },
 
 }
