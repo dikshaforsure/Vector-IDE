@@ -1,6 +1,8 @@
 import { fail } from "../../../shared/http/errors.js"
 import File from "../models/file.model.js"
+import Change from "../models/change.model.js"
 import { buildTree } from "../utils/buildTree.js"
+import { record } from "../utils/history.js"
 
 // Rejects objects, which MongoDB would treat as query operators.
 const isText=(...values)=>values.every((value)=>typeof value==="string" && value)
@@ -99,6 +101,7 @@ export const createFolder= async (req,res)=>{
             parentId
         })
 
+        await record(req,folder,"created")
         return res.status(201).json(folder)
 
     } catch (error) {
@@ -150,6 +153,7 @@ export const createFile= async (req,res)=>{
             parentId:parentId || null
         })
 
+        await record(req,file,"created",{before:"",after:content})
         return res.status(201).json(file)
 
     } catch (error) {
@@ -175,6 +179,8 @@ export const updateFile=async (req,res)=>{
             return res.status(400).json({message:"file not found"})
         }
 
+        const oldName=file.name
+        const oldContent=file.content
         if(name!==undefined && name!==file.name){
             if(!validName(name)){
                 return res.status(400).json({message:"That name isn't allowed."})
@@ -195,6 +201,8 @@ export const updateFile=async (req,res)=>{
         }
 
         await file.save()
+        if(file.name!==oldName) await record(req,file,"renamed",{beforeName:oldName})
+        if(file.content!==oldContent) await record(req,file,"updated",{before:oldContent,after:file.content})
 
 
         return res.status(200).json(file)
@@ -231,6 +239,7 @@ export const deleteFile=async (req,res)=>{
             parents=children.filter((child)=>child.type==="folder").map((child)=>child._id)
         }
         await File.updateMany({_id:{$in:ids}},{isDeleted:true})
+        await record(req,file,"deleted",{after:"",before:file.type==="file"?file.content:undefined,fileIds:ids})
 
        
         return res.status(200).json(file)
@@ -289,9 +298,72 @@ export const getTree=async (req,res) => {
 // Internal: called by the project service after it deletes a project.
 export const deleteProjectFiles=async (req,res) => {
     try {
-        await File.deleteMany({projectId:req.params.projectId,owner:req.headers["x-user-id"]})
+        const owned={projectId:req.params.projectId,owner:req.headers["x-user-id"]}
+        await File.deleteMany(owned)
+        await Change.deleteMany(owned)
         return res.status(200).json({message:"files deleted"})
     } catch (error) {
         return fail(res,"delete project files",error)
+    }
+}
+
+export const getChanges=async (req,res) => {
+    try {
+        const changes=await Change.find({projectId:req.params.projectId,owner:req.headers["x-user-id"]})
+            .sort({createdAt:-1}).select("-before -fileIds -owner").lean()
+        return res.status(200).json(changes)
+    } catch (error) {
+        return fail(res,"get changes",error)
+    }
+}
+
+// Puts files back as they were before one batch of changes.
+export const undoChanges=async (req,res) => {
+    try {
+        const {projectId}=req.params
+        const owner=req.headers["x-user-id"]
+        const {batch}=req.body
+        if(!isText(batch)) return res.status(400).json({message:"batch is required"})
+        const scope={projectId,owner}
+
+        const changes=await Change.find({...scope,batch,undone:false}).sort({createdAt:-1,_id:-1})
+        if(!changes.length) return res.status(404).json({message:"There is nothing to undo."})
+        if(changes.some((change)=>!change.undoable)){
+            return res.status(409).json({message:"This change is too old or too large to undo."})
+        }
+        // Undoing an old change must never throw away newer work.
+        const newer=await Change.findOne({
+            ...scope,batch:{$ne:batch},undone:false,
+            fileIds:{$in:changes.flatMap((change)=>change.fileIds)},
+            createdAt:{$gt:changes.at(-1).createdAt}
+        }).sort({createdAt:-1})
+        if(newer) return res.status(409).json({message:`"${newer.name}" was changed later. Undo that change first.`})
+
+        const created=changes.filter((change)=>change.action==="created").flatMap((change)=>change.fileIds)
+        const others=await File.findOne({
+            ...scope,parentId:{$in:created},_id:{$nin:changes.flatMap((change)=>change.fileIds)},isDeleted:false
+        })
+        if(others) return res.status(409).json({message:`"${others.name}" is inside a folder this would remove. Move or delete it first.`})
+
+        for(const change of changes){
+            const files={...scope,_id:{$in:change.fileIds}}
+            if(change.action==="created") await File.updateMany(files,{isDeleted:true})
+            if(change.action==="updated") await File.updateMany(files,{content:change.before || "",size:Buffer.byteLength(change.before || "")})
+            if(change.action==="deleted" || change.action==="renamed"){
+                const file=await File.findOne({...scope,_id:change.fileIds[0]})
+                const name=change.beforeName || file?.name
+                if(!file || await nameTaken({projectId,parentId:file.parentId,name,except:file._id})){
+                    return res.status(409).json({message:`Another file is now called "${name}". Rename it first.`})
+                }
+                if(change.action==="deleted") await File.updateMany(files,{isDeleted:false})
+                else await File.updateMany(files,{name,extension:extensionOf(name)})
+            }
+            change.undone=true
+            change.before=undefined
+            await change.save()
+        }
+        return res.status(200).json({undone:changes.length})
+    } catch (error) {
+        return fail(res,"undo changes",error)
     }
 }

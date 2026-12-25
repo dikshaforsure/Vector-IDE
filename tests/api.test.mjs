@@ -1,47 +1,14 @@
 // End-to-end API tests. Start the stack first: see "Testing" in README.md.
-import { after, before, test } from "node:test"
+import { before, test } from "node:test"
 import assert from "node:assert/strict"
 import crypto from "node:crypto"
-import path from "node:path"
-import { execFileSync } from "node:child_process"
+import { allowWriting, call, credits, hash, id, mongo, newUser, URL } from "./helpers.mjs"
 
-const URL = "http://127.0.0.1:18080"
-const compose = path.join(import.meta.dirname, "docker-compose.yml")
-const exec = (...args) => execFileSync("docker", ["compose", "-f", compose, "exec", "-T", ...args]).toString().trim()
-const mongo = (db, script) => exec("mongo", "mongosh", "--quiet", db, "--eval", script)
-const hash = (text) => crypto.createHash("sha256").update(text).digest("hex")
-
-// Logging in needs Google, so the tests create two users and their sessions directly.
-const id = () => crypto.randomBytes(12).toString("hex")
-const alice = { _id: id(), name: "Alice", session: crypto.randomUUID() }
-const bob = { _id: id(), name: "Bob", session: crypto.randomUUID() }
 const alicePhone = crypto.randomUUID()
-
-const call = async (user, method, url, body, headers = {}) => {
-    const response = await fetch(URL + url, {
-        method,
-        headers: {
-            ...(user && { cookie: `session=${user.session}` }),
-            ...(body && { "content-type": "application/json" }),
-            ...headers,
-        },
-        body: body && JSON.stringify(body),
-    })
-    const text = await response.text()
-    let data = text
-    try { data = JSON.parse(text) } catch { /* HTML or an event stream */ }
-    return { status: response.status, data, headers: response.headers }
-}
-const credits = async (user) => (await call(user, "GET", "/api/me")).data.credits
-
+let alice, bob
 before(() => {
-    for (const user of [alice, bob]) {
-        const email = `${user._id}@example.test`
-        mongo("auth", `db.users.insertOne({_id:ObjectId("${user._id}"),firebaseUid:"${user._id}",name:"${user.name}",email:"${email}",credits:15})`)
-        for (const session of user === alice ? [user.session, alicePhone] : [user.session]) {
-            mongo("auth", `db.sessions.insertOne({_id:"${hash(session)}",user:ObjectId("${user._id}"),expiresAt:new Date(Date.now()+600000)})`)
-        }
-    }
+    alice = newUser("Alice", 15, [crypto.randomUUID(), alicePhone])
+    bob = newUser("Bob")
 })
 
 let project, root, file
@@ -155,23 +122,26 @@ test("returns the credits when the AI fails", async () => {
 })
 
 // Follows a task through its pauses, like the app does.
-const runTask = async (message) => {
+const runTask = async (request, projectId = project) => {
     const rounds = []
-    let body = { projectId: project, message }
+    let body = { projectId, ...(typeof request === "string" ? { message: request } : request) }
     while (body) {
         const reply = await call(alice, "POST", "/api/ai/chat", body)
         assert.equal(reply.status, 200)
         rounds.push(reply.data)
         const runId = /event:continue\ndata:{"runId":"(.+?)"}/.exec(reply.data)?.[1]
-        body = runId && { projectId: project, runId }
+        body = runId && { projectId, runId }
         if (runId && rounds.length === 1) {
-            assert.equal((await call(bob, "POST", "/api/ai/chat", body)).status, 409)
+            assert.equal((await call(bob, "POST", "/api/ai/chat", body)).status, 404)
         }
     }
     return rounds
 }
 
+const setCredits = (user, amount) => mongo("auth", `db.users.updateOne({_id:ObjectId("${user._id}")},{$set:{credits:${amount}}})`)
+
 test("continues a long AI task after the time limit and charges once", async () => {
+    allowWriting(alice, project)
     const rounds = await runTask(`build ${root}`)
     assert.equal(rounds.length, 3)
     assert.match(rounds[0], /event:file_created/)
@@ -186,7 +156,7 @@ test("continues a long AI task after the time limit and charges once", async () 
 })
 
 test("gives up on an AI that never answers and returns the credits", async () => {
-    mongo("auth", `db.users.updateOne({_id:ObjectId("${alice._id}")},{$set:{credits:15}})`)
+    setCredits(alice, 15)
     const rounds = await runTask("stuck")
     assert.equal(rounds.length, 2)
     assert.match(rounds[1], /credits were returned/)
@@ -194,8 +164,9 @@ test("gives up on an AI that never answers and returns the credits", async () =>
 })
 
 test("refuses the AI without enough credits", async () => {
-    mongo("auth", `db.users.updateOne({_id:ObjectId("${bob._id}")},{$set:{credits:5}})`)
-    assert.equal((await call(bob, "POST", "/api/ai/chat", { projectId: project, message: "hi" })).status, 402)
+    setCredits(bob, 5)
+    const own = (await call(bob, "POST", "/api/project", { name: "Bob's" })).data._id
+    assert.equal((await call(bob, "POST", "/api/ai/chat", { projectId: own, message: "hi" })).status, 402)
 })
 
 test("adds paid credits once, on every device, and only for signed events", async () => {
@@ -239,8 +210,4 @@ test("limits how fast a user can call the AI", async () => {
     const statuses = []
     for (let i = 0; i < 12; i++) statuses.push((await call(bob, "POST", "/api/ai/chat", {})).status)
     assert.equal(statuses.at(-1), 429)
-})
-
-after(() => {
-    mongo("auth", `db.users.deleteMany({_id:{$in:[ObjectId("${alice._id}"),ObjectId("${bob._id}")]}})`)
 })

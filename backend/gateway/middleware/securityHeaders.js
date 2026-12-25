@@ -2,8 +2,14 @@
 // would therefore also block the user's own project code; the iframe's sandbox isolates it instead.
 const POLICY = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
 
+// Shared projects are written by strangers to the visitor. Their code can't replace the page inside the
+// frame with another website or send forms to one, which is how a fake login page would work.
+const SHARED_POLICY = `${POLICY}; form-action 'none'; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://player.vimeo.com`
+
 export const securityHeaders = (req, res, next) => {
-    res.setHeader("Content-Security-Policy", POLICY)
+    const shared = req.path.toLowerCase().startsWith("/p/")
+    res.setHeader("Content-Security-Policy", shared ? SHARED_POLICY : POLICY)
+    if (shared) res.setHeader("X-Robots-Tag", "noindex")
     res.setHeader("X-Frame-Options", "DENY")
     res.setHeader("X-Content-Type-Options", "nosniff")
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin")

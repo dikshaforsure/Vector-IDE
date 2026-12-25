@@ -1,5 +1,6 @@
 import { fail } from "../../../shared/http/errors.js"
 import Project from "../models/project.model.js"
+import Publication from "../models/publication.model.js"
 
 const MAX_PROJECTS=50
 
@@ -125,6 +126,11 @@ export const deleteProject=async (req,res) => {
         method:"DELETE",
         headers:{"x-user-id":userId}
       }).catch((error)=>console.error("project files were not deleted:",error.message))
+      await fetch(`${process.env.AI_SERVICE || "http://localhost:8004"}/project/${id}`,{
+        method:"DELETE",
+        headers:{"x-user-id":userId}
+      }).catch((error)=>console.error("project chat was not deleted:",error.message))
+      await Publication.deleteOne({projectId:id,owner:userId})
 
       return res.status(200).json(project)
 

@@ -37,9 +37,9 @@ globalThis.serviceEnv = {
         FRONTEND_DIST: path.join(root, "../frontend/dist"), ...pick("HOST", "TRUST_PROXY_HOPS"),
     },
     auth: internal(8001, { MONGODB_URI: database("auth"), ...pick("FIREBASE_PROJECT_ID") }),
-    project: internal(8002, { MONGODB_URI: database("project"), FILE_SERVICE_URL: local(8003) }),
+    project: internal(8002, { MONGODB_URI: database("project"), FILE_SERVICE_URL: local(8003), AI_SERVICE: local(8004) }),
     file: internal(8003, { MONGODB_URI: database("file") }),
-    ai: internal(8004, { MONGODB_URI: database("ai"), AUTH_SERVICE: local(8001), FILE_SERVICE_URL: local(8003), ...pick("OPENROUTER_API_KEY", "AI_MODEL", "AI_MAX_TOKENS", "AI_BASE_URL", "AI_REQUEST_SECONDS") }),
+    ai: internal(8004, { MONGODB_URI: database("ai"), AUTH_SERVICE: local(8001), PROJECT_SERVICE: local(8002), FILE_SERVICE_URL: local(8003), ...pick("OPENROUTER_API_KEY", "AI_MODEL", "AI_MAX_TOKENS", "AI_BASE_URL", "AI_REQUEST_SECONDS") }),
     payment: internal(8006, { MONGODB_URI: database("payment"), AUTH_SERVICE: local(8001), APP_URL: appUrl, ...pick("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET") }),
 }
 

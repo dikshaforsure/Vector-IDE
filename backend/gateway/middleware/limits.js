@@ -15,4 +15,5 @@ const limit = (perMinute, message) => rateLimit({
 
 export const loginLimit = limit(10, "Too many login attempts. Wait a minute and try again.")
 export const aiLimit = limit(10, "You're sending messages too quickly. Wait a minute and try again.")
+export const publicLimit = limit(60, "Too many requests. Wait a minute and try again.")
 export const apiLimit = limit(300, "Too many requests. Wait a minute and try again.")

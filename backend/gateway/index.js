@@ -10,7 +10,7 @@ import path from "path"
 import { protect } from "./middleware/protect.js"
 import { getCurrentUser } from "./controllers/user.controller.js"
 import { proxyWithHeader } from "./utils/proxyWithHeader.js"
-import { aiLimit, apiLimit, loginLimit } from "./middleware/limits.js"
+import { aiLimit, apiLimit, loginLimit, publicLimit } from "./middleware/limits.js"
 import { securityHeaders } from "./middleware/securityHeaders.js"
 import { errorHandler } from "../shared/http/errors.js"
 
@@ -50,8 +50,8 @@ app.get("/healthz", async (req, res) => {
 app.use(cookieParser())
 app.use(morgan("dev"))
 app.use((req, res, next) => {
-    // Services trust this header, so only the gateway may set it.
-    delete req.headers["x-user-id"]
+    // Services trust these headers, so outside requests may not set them.
+    for (const name of ["x-user-id", "x-actor", "x-batch", "x-visitor"]) delete req.headers[name]
     next()
 })
 
@@ -60,7 +60,16 @@ app.post("/api/auth/login", loginLimit, proxy(services.auth, { proxyReqPathResol
 app.post("/api/auth/logout", proxy(services.auth, { proxyReqPathResolver: () => "/logout" }))
 app.use("/api/project", protect, apiLimit, proxyWithHeader(services.project))
 app.use("/api/file", protect, apiLimit, proxyWithHeader(services.file))
-app.use("/api/ai", protect, aiLimit, proxyWithHeader(services.ai))
+// Every POST can start paid AI work. The other requests only read or save.
+app.use("/api/ai", protect, (req, res, next) => (req.method === "POST" ? aiLimit : apiLimit)(req, res, next), proxyWithHeader(services.ai))
+// Shared projects, which anyone with the link can open.
+app.use("/api/public", publicLimit, proxy(services.project, {
+    proxyReqPathResolver: (req) => `/public${req.url}`,
+    proxyReqOptDecorator: (options, req) => {
+        options.headers["x-visitor"] = req.ip
+        return options
+    }
+}))
 // Stripe has no login session; the payment service checks its signature instead.
 app.post("/api/payment/webhook", proxy(services.payment, { proxyReqPathResolver: () => "/webhook" }))
 app.use("/api/payment", protect, apiLimit, proxyWithHeader(services.payment))

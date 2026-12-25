@@ -1,91 +1,57 @@
 import axios from "axios"
-import dotenv from "dotenv"
-dotenv.config()
-const File_url=process.env.FILE_SERVICE_URL
-export const createFolder=async ({projectId,parentId,name,userId}) => {
-    try {
-        const {data}=await axios.post(`${File_url}/create-folder`,
-            {projectId,parentId,name},
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
 
-        return data
-    } catch (error) {
-        throw new Error(error)
+// Calls the file service for one user and one project. "actor" and "batch" are recorded in the
+// project's history.
+export const projectFiles=({projectId,userId,actor="ai",batch}) => {
+    const http=axios.create({
+        baseURL:process.env.FILE_SERVICE_URL,
+        timeout:15000,
+        headers:{"x-user-id":String(userId),"x-actor":actor,...(batch && {"x-batch":batch})}
+    })
+    const path=(value)=>encodeURIComponent(String(value))
+    const send=async (request) => {
+        try {
+            return (await request).data
+        } catch (error) {
+            // The file service's messages are written for users, so the AI may read them too.
+            throw new Error(error.response?.data?.message || "The file service didn't answer.",{cause:error})
+        }
+    }
+
+    // A user can own several projects, but a task may only touch its own.
+    const get=async (id) => {
+        const file=await send(http.get(`/${path(id)}`))
+        if(String(file.projectId)!==String(projectId)) throw new Error("file not found")
+        return file
+    }
+
+    return {
+        get,
+        tree:()=>send(http.get(`/tree/${path(projectId)}`)),
+        changes:()=>send(http.get(`/changes/${path(projectId)}`)),
+        createFolder:({name,parentId})=>send(http.post("/create-folder",{projectId,name,parentId})),
+        createFile:({name,parentId,content})=>send(http.post("/create-file",{projectId,name,parentId,content})),
+        update:async ({id,content}) => {
+            await get(id)
+            return send(http.post(`/update/${path(id)}`,{content}))
+        },
+        remove:async (id) => {
+            await get(id)
+            return send(http.delete(`/${path(id)}`))
+        }
     }
 }
 
-export const createFile=async ({projectId,name,parentId,content="",language="plaintext",userId}) => {
-    try {
-        const {data}=await axios.post(`${File_url}/create-file`,
-            {projectId,name,parentId,content,language},
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
-
-        return data
-    } catch (error) {
-        throw new Error(error)
+// Lists a tree's files with their paths, without the root folder's name.
+export const listFiles=(tree=[])=>{
+    const files=[]
+    const walk=(nodes,parent)=>{
+        for(const node of nodes || []){
+            const path=parent?`${parent}/${node.name}`:node.name
+            if(node.type==="file") files.push({...node,path})
+            else walk(node.children,path)
+        }
     }
-}
-
-
-export const updateFile=async ({name,content="",userId,id}) => {
-    try {
-        const {data}=await axios.post(`${File_url}/update/${id}`,
-            {name,content},
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
-
-        return data
-    } catch (error) {
-        throw new Error(error)
-    }
-}
-
-export const deleteFile=async ({userId,id}) => {
-    try {
-        const {data}=await axios.delete(`${File_url}/${id}`,
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
-
-        return data
-    } catch (error) {
-        throw new Error(error)
-    }
-}
-
-export const getTree=async ({userId,projectId}) => {
-    try {
-        const {data}=await axios.get(`${File_url}/tree/${projectId}`,
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
-
-        return data
-    } catch (error) {
-        throw new Error(error)
-    }
-}
-
-export const getFile=async ({userId,id}) => {
-    try {
-        const {data}=await axios.get(`${File_url}/${id}`,
-            {headers:{
-                "x-user-id":String(userId)
-            }}
-        )
-
-        return data
-    } catch (error) {
-        throw new Error(error)
-    }
+    walk(tree[0]?.children,"")
+    return files
 }

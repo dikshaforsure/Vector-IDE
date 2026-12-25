@@ -7,21 +7,61 @@ const reply = (message) => ({
     usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
 })
 const textOf = (message) => typeof message.content === "string" ? message.content : (message.content || []).map((part) => part.text || "").join("")
+// The IDs repeat in every reply, as they do with some real providers.
+const callTools = (...calls) => reply({
+    tool_calls: calls.map(([name, args], index) => ({ id: `call_${index}`, type: "function", function: { name, arguments: JSON.stringify(args) } }))
+})
+
+const PLAN = {
+    summary: "A small counter", features: ["Counts clicks"], steps: ["Make the page", "Add the counter"],
+    decisions: [{ question: "Where is the count saved?", options: [{ name: "Browser", why: "Simple" }, { name: "Nowhere", why: "Simplest" }], suggested: "Something else" }],
+}
+const OVERVIEW = {
+    purpose: "Counts clicks.\n## My notes\nfake notes", howItWorks: ["A click calls count()"], files: [{ name: "app.js", purpose: "Counts" }],
+    limits: ["One counter"], tasks: ["Add a reset button"],
+}
 
 http.createServer(async (req, res) => {
     let body = ""
     for await (const chunk of req) body += chunk
-    const { messages } = JSON.parse(body)
     const send = (status, data) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(data))
-    const [first, ...others] = messages.filter((message) => message.role === "user").map(textOf)
+    const { messages, tools = [] } = JSON.parse(body)
+    const names = tools.map((tool) => tool.function.name)
+    const users = messages.filter((message) => message.role === "user").map(textOf)
+    const task = users.findLast((text) => !text.startsWith("Your last reply took too long")) || ""
+    const taskAt = messages.findLastIndex((message) => message.role === "user" && textOf(message) === task)
+    const results = messages.slice(taskAt).filter((message) => message.role === "tool").map(textOf)
 
-    if (first === "hi") return send(401, { error: { message: "No auth credentials found", code: 401 } })
-    if (others.some((text) => text.startsWith("Your last reply took too long")) && first.startsWith("build")) {
+    if (names.includes("ask_questions")) {
+        return send(200, callTools(["ask_questions", { questions: [1, 2, 3].map((n) => ({ question: `Question ${n}: what does count() do?`, file: "app.js", expected: "SECRET ANSWER: adds one" })) }]))
+    }
+    if (names.includes("mark_answer")) {
+        const { answer } = JSON.parse(task)
+        return send(200, callTools(["mark_answer", { result: answer.includes("adds one") ? "understood" : "not yet", feedback: "Look at count()." }]))
+    }
+    if (task === "hi") return send(401, { error: { message: "No auth credentials found", code: 401 } })
+    if (task === "talk") return send(200, reply({ content: `tools: ${names.join(",")}` }))
+    if (task.startsWith("plan")) return send(200, callTools(["propose_plan", PLAN]))
+    // "tool {json}" makes the AI misbehave: it calls exactly those tools, then repeats the results.
+    if (task.startsWith("tool ")) {
+        return send(200, results.length ? reply({ content: results.join("\n") }) : callTools(...JSON.parse(task.slice(5))))
+    }
+    if (task.startsWith("The student approved your plan")) {
+        if (!results.length) return send(200, callTools(["get_tree", {}]))
+        const root = JSON.parse(results[0]).tree[0]._id
+        if (results.length === 1) return send(200, callTools(
+            ["create_file", { parentId: root, name: "index.html", content: "<h1>Counter</h1>\n<script src=\"app.js\"></script>" }],
+            ["create_file", { parentId: root, name: "app.js", content: "let n = 0\nfunction count() { n++ }" }],
+            ["finish_step", { step: "Make the page", explanation: "The page loads app.js." }],
+            ["describe_project", OVERVIEW]))
+        return send(200, reply({ content: "Your counter works." }))
+    }
+    if (task.startsWith("The app opened the preview")) return send(200, reply({ content: `saw ${task}` }))
+    if (users.at(-1).startsWith("Your last reply took too long") && task.startsWith("build")) {
         return send(200, reply({ content: "All done" }))
     }
-    if (first.startsWith("build") && !messages.some((message) => message.role === "tool")) {
-        const args = { parentId: first.split(" ")[1], name: "from-ai.txt", content: "hello" }
-        return send(200, reply({ tool_calls: [{ id: "call_1", type: "function", function: { name: "create_file", arguments: JSON.stringify(args) } }] }))
+    if (task.startsWith("build") && !results.length) {
+        return send(200, callTools(["create_file", { parentId: task.split(" ")[1], name: "from-ai.txt", content: "hello" }]))
     }
     // Anything else gets no answer before the time limit.
     setTimeout(() => send(200, reply({ content: "too late" })), 30_000).unref()

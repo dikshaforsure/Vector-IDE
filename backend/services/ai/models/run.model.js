@@ -10,6 +10,8 @@ const runSchema=new mongoose.Schema({
     steps:{ type:Number, required:true },
     stalled:{ type:Number, required:true },
     delivered:{ type:Boolean, required:true },
+    // What the task may do, see startRun in the controller.
+    task:{ type:mongoose.Schema.Types.Mixed, required:true },
     // MongoDB deletes the task an hour after it was paused.
     createdAt:{ type:Date, default:Date.now, expires:3600 }
 })
