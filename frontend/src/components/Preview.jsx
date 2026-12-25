@@ -23,14 +23,19 @@ function Preview({ tree }) {
       </div>
 
       <div className='min-h-0 flex-1 bg-white'>
+        {/* Every version gets a new iframe. Changing the content of one that is still loading can
+            leave it blank. */}
         {/* Never add allow-same-origin: project code could then act as the logged-in user. */}
-        <iframe
-          title="Project Preview"
-          srcDoc={srcDoc}
-          sandbox="allow-scripts allow-forms allow-modals"
-          className="h-full w-full border-0"
+        {srcDoc && (
+          <iframe
+            key={srcDoc}
+            title="Project Preview"
+            srcDoc={srcDoc}
+            sandbox="allow-scripts allow-forms allow-modals"
+            className="h-full w-full border-0"
 
-        />
+          />
+        )}
       </div>
 
 

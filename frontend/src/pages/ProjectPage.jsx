@@ -14,7 +14,7 @@ import Editor from '../components/Editor'
 import BottomPanel from '../components/BottomPanel'
 import AiChat from '../components/AiChat'
 
-// Without a terminal service (as on Render) the terminal is hidden.
+// Without a terminal service (as on the live site) the terminal is hidden.
 const terminalEnabled = Boolean(import.meta.env.VITE_TERMINAL_SERVICE_URL)
 
 // The tree holds folders inside folders; tabs only need the files.
