@@ -60,6 +60,7 @@ export const buildTools = ({ files, canWrite, savePlan, saveOverview }) => {
             }),
         make("propose_plan", "Show the student a plan and wait for their approval. Call it alone, once.", z.object({
             summary: text(400).describe("What will be built, in one or two plain sentences"),
+            size: z.enum(["small", "medium", "large"]).describe("How much code the whole plan needs. small: a change or one simple page. medium: several features. large: many screens or features"),
             features: z.array(text(200)).min(1).max(8),
             steps: z.array(text(200)).min(1).max(6).describe("Build steps in order"),
             decisions: z.array(z.object({

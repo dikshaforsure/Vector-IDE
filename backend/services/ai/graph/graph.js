@@ -22,14 +22,19 @@ export const recentMessages = (messages, taskIndex) => {
 
 export const isPlan = (message) => typeof message?.content === "string" && message.content.startsWith('{"success":true,"operation":"plan_proposed"')
 
-export const graph = ({ tools, canWrite, taskIndex }) => {
+export const graph = ({ tools, canWrite, taskIndex, onReply, isStopped }) => {
     const model = llm.bindTools(tools)
     const prompt = new SystemMessage(canWrite ? BUILD_PROMPT : PLAN_PROMPT)
 
     const agent = async (state, config) => {
         const messages = [prompt, ...recentMessages(state.messages, taskIndex)]
-        let reply = await model.invoke(messages, { signal: config.signal })
-        if (isCutOff(reply)) reply = await model.invoke([...messages, new HumanMessage(CUT_OFF)], { signal: config.signal })
+        const ask = async (input) => {
+            const answer = await model.invoke(input, { signal: config.signal })
+            await onReply(answer)
+            return answer
+        }
+        let reply = await ask(messages)
+        if (isCutOff(reply)) reply = await ask([...messages, new HumanMessage(CUT_OFF)])
         if (isCutOff(reply)) throw new Error("the AI's reply was cut off twice")
         // LangGraph replaces messages and skips tool calls whose IDs it has seen, so an AI provider
         // that repeats its IDs would make the task stop halfway.
@@ -43,7 +48,9 @@ export const graph = ({ tools, canWrite, taskIndex }) => {
         return isAIMessage(last) && last.tool_calls?.length ? "tools" : "__end__"
     }
     // A proposed plan ends the task: only the student can continue it.
+    // Out of credits also ends it. The changes of the last reply are finished by then.
     const afterTools = (state) => {
+        if (isStopped()) return "__end__"
         const lastCall = state.messages.findLastIndex((message) => isAIMessage(message))
         return state.messages.slice(lastCall + 1).some(isPlan) ? "__end__" : "agent"
     }

@@ -97,7 +97,7 @@ function SideBar({ activeSession, setActiveSession }) {
 
             <div className='rounded-xl border border-slate-200/70 bg-white/70 p-3.5 shadow-sm backdrop-blur-xl dark:border-white/[0.07] dark:bg-white/[0.03] dark:shadow-none'>
                 <p className='mb-1 text-[12.5px] font-medium text-slate-700 dark:text-slate-300'>Need more credits?</p>
-                <p className='mb-3 text-[11.5px] leading-snug text-slate-400 dark:text-slate-500'>Each AI message uses 10 credits.</p>
+                <p className='mb-3 text-[11.5px] leading-snug text-slate-400 dark:text-slate-500'>Bigger AI tasks use more credits.</p>
                 <motion.button
                     onClick={() => navigate("/plan")}
                     whileHover={{ scale: 1.02 }}

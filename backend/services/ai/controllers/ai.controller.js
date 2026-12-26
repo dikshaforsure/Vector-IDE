@@ -10,11 +10,10 @@ import Plan from "../models/plan.model.js"
 import Repair from "../models/repair.model.js"
 import Run from "../models/run.model.js"
 import Viva from "../models/viva.model.js"
-import { deductCredits, refundCredits } from "../utils/credits.js"
+import { MAX_TASK, MIN_TASK, chargeCredits, estimateFor, getCredits, priceOf, refundCredits } from "../utils/credits.js"
 import { refreshDocument } from "../utils/document.js"
 import { projectFiles } from "../utils/fetchFileAPIs.js"
 
-const COST = 10
 const MAX_MESSAGE = 8000
 const MAX_HISTORY = 6
 const MAX_STEPS = 60
@@ -46,13 +45,28 @@ const sendEvent = (res, type, data) => {
     res.write(`event:${type}\ndata:${JSON.stringify(data)}\n\n`)
 }
 
-export const pay = async (userId, amount) => {
+export const requireCredits = async (userId, needed) => {
+    let credits
     try {
-        await deductCredits({ userId, amount })
-    } catch (error) {
-        const insufficient = error.response?.status === 402
-        throw new Refused(insufficient ? 402 : 502, insufficient ? "You don't have enough credits." : "Couldn't check your credits. Try again.")
+        credits = await getCredits(userId)
+    } catch {
+        throw new Refused(502, "Couldn't check your credits. Try again.")
     }
+    if (credits < needed) throw new Refused(402, `This needs at least ${needed} credits and you have ${credits}.`)
+}
+
+// Charges a task for each reply as it arrives, so an interrupted task is paid only up to there.
+const chargeReply = async (run, reply) => {
+    const { task } = run
+    task.used += priceOf(reply)
+    if (task.used >= MAX_TASK) run.stopped = `This task reached the limit of ${MAX_TASK} credits. The work so far is saved. Send a message to continue.`
+    // Fixing errors from the preview is free.
+    if (task.repair) return
+    const due = Math.min(Math.ceil(task.used), MAX_TASK) - task.charged
+    if (due <= 0) return
+    const taken = await chargeCredits(run.userId, due)
+    task.charged += taken
+    if (taken < due) run.stopped = "You've used all your credits, so the AI stopped here. The work so far is saved."
 }
 
 // Read from the database, not from the browser, so nobody can put words in the AI's mouth.
@@ -69,7 +83,7 @@ const newRun = (scope, task, history, request) => ({
     ...scope, steps: 0, stalled: 0,
     // True once the user received something for their credits.
     delivered: false,
-    task: { changed: false, cost: 0, ...task, taskIndex: history.length },
+    task: { changed: false, used: 0, charged: 0, ...task, taskIndex: history.length },
     messages: [...history, new HumanMessage(request)]
 })
 
@@ -81,12 +95,12 @@ const startMessage = async (scope, message) => {
     // Nothing in a project can be changed before its first plan is approved.
     const canWrite = Boolean(await Plan.exists({ ...scope, status: "approved" }))
     const history = await savedHistory(scope)
-    await pay(scope.userId, COST)
+    await requireCredits(scope.userId, MIN_TASK)
     await Message.create({ ...scope, role: "user", content: text })
-    return newRun(scope, { batch: crypto.randomUUID(), canWrite, cost: COST, request: text }, history, text)
+    return newRun(scope, { batch: crypto.randomUUID(), canWrite, request: text }, history, text)
 }
 
-// Approving a plan starts its build. The message that asked for the plan already paid for it.
+// Approving a plan starts its build.
 const startBuild = async (scope, { planId, choices }) => {
     const plan = typeof planId === "string" && /^[a-f\d]{24}$/i.test(planId) && await Plan.findOne({ ...scope, _id: planId }).lean()
     if (!plan) throw new Refused(404, "This plan doesn't exist.")
@@ -98,6 +112,7 @@ const startBuild = async (scope, { planId, choices }) => {
         if (typeof reason !== "string" || reason.trim().length < 3) throw new Refused(400, "Write a short reason for every decision.")
         return { ...decision, chosen, reason: hideSecrets(reason.trim().slice(0, MAX_REASON)) }
     })
+    await requireCredits(scope.userId, estimateFor(plan.size).from)
     const claimed = await Plan.findOneAndUpdate(
         { ...scope, _id: planId, status: "proposed", attempts: { $lt: MAX_BUILDS } },
         { $set: { status: "approved", decisions, approvedAt: new Date() }, $inc: { attempts: 1 } }
@@ -171,7 +186,8 @@ const toolsFor = (scope, task) => buildTools({
     saveOverview: (overview) => Overview.findOneAndUpdate(scope, { $set: overview }, { upsert: true })
 })
 
-const planFor = ({ _id, summary, features, steps, decisions, status }) => ({ _id, summary, features, steps, decisions, status })
+const planFor = ({ _id, summary, features, steps, decisions, status, size }) =>
+    ({ _id, summary, features, steps, decisions, status, estimate: estimateFor(size) })
 
 // Tells the user about one finished tool call, and saves it in the chat.
 const reportTool = async (res, scope, run, result) => {
@@ -186,6 +202,11 @@ const reportTool = async (res, scope, run, result) => {
     if (operation !== "step_done") run.task.changed = true
     await Message.create({ ...scope, role: "tool", toolType: operation, content: hideSecrets(content) })
     sendEvent(res, operation, { content })
+}
+
+const sendNotice = async (res, scope, content) => {
+    await Message.create({ ...scope, role: "notice", content })
+    sendEvent(res, "notice", { content })
 }
 
 const updateDocument = async (scope) => {
@@ -234,7 +255,10 @@ export const chat = async (req, res) => {
         sendEvent(res, "start", { success: true })
 
         const { canWrite, taskIndex } = run.task
-        const stream = await graph({ tools: toolsFor(scope, run.task), canWrite, taskIndex }).stream(
+        const stream = await graph({
+            tools: toolsFor(scope, run.task), canWrite, taskIndex,
+            onReply: (reply) => chargeReply(run, reply), isStopped: () => Boolean(run.stopped)
+        }).stream(
             { messages: [...run.messages] },
             { streamMode: "updates", recursionLimit: MAX_STEPS - run.steps, signal: AbortSignal.any([closed.signal, pause.signal]) }
         )
@@ -267,20 +291,23 @@ export const chat = async (req, res) => {
             if (chunk.tools) {
                 run.messages.push(...toolCalls, ...chunk.tools.messages)
                 thinking = true
-                if (timeUp) pause.abort()
+                if (timeUp && !run.stopped) pause.abort()
             }
         }
 
         // An empty reply is a failure, so the credits go back.
-        if (!run.delivered) throw new Error("the AI's reply was empty")
+        if (!run.delivered && !run.stopped) throw new Error("the AI's reply was empty")
 
         const done = { success: true }
+        if (run.stopped) await sendNotice(res, scope, run.stopped)
+        if (run.task.charged) await sendNotice(res, scope, `This used ${run.task.charged} credits.`)
         if (run.task.changed) {
             done.document = await updateDocument(scope)
             const repair = run.task.repair
                 ? await Repair.findOne({ ...scope, _id: run.task.batch }).lean()
                 : await Repair.create({ ...scope, _id: run.task.batch, left: MAX_REPAIRS })
-            if (repair?.left) done.repairId = run.task.batch
+            // Half a project always has errors, and fixing those would finish it for free.
+            if (repair?.left && !run.stopped) done.repairId = run.task.batch
         }
         sendEvent(res, "done", done)
     } catch (caught) {
@@ -313,11 +340,11 @@ export const chat = async (req, res) => {
 const stopFailed = async (res, scope, { delivered, task }) => {
     if (task.changed) await updateDocument(scope)
     if (!delivered) {
-        if (task.cost) await refundCredits({ userId: scope.userId, amount: task.cost })
+        if (task.charged) await refundCredits(scope.userId, task.charged)
         // The student can press "Build" again.
         if (task.planId) await Plan.updateOne({ ...scope, _id: task.planId }, { status: "proposed" }).catch(() => {})
     }
-    const failed = task.cost ? "The AI couldn't answer, so your credits were returned. Try again." : "The AI couldn't answer. Try again."
+    const failed = task.charged ? "The AI couldn't answer, so your credits were returned. Try again." : "The AI couldn't answer, so you weren't charged. Try again."
     sendEvent(res, "error", { message: delivered ? "The AI stopped before finishing. The changes so far are saved." : failed })
 }
 

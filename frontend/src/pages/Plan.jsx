@@ -13,9 +13,9 @@ const plans = [
         name: "Free",
         description: "For trying out Vector-IDE.",
         price: "₹0",
-        credits: "100 AI credits",
+        credits: "1,000 AI credits",
         icon: Zap,
-        features: ["Included when you sign up", "About 10 AI messages", "Code editor and live preview", "Every feature included"],
+        features: ["Included when you sign up", "Enough for about 5 to 10 small projects", "Code editor and live preview", "Every feature included"],
         button: "Included",
         current: true,
     },
@@ -24,21 +24,21 @@ const plans = [
         name: "Pro",
         description: "For building a few projects.",
         price: "₹299",
-        credits: "500 AI credits",
+        credits: "3,000 AI credits",
         icon: Sparkles,
         popular: true,
-        features: ["About 50 AI messages", "Added to the credits you have", "Credits don't expire"],
-        button: "Buy 500 credits",
+        features: ["About 15 to 30 small projects", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 3,000 credits",
     },
     {
         key: "team",
         name: "Team",
-        description: "The lowest price per message.",
+        description: "The lowest price per credit.",
         price: "₹799",
-        credits: "2,000 AI credits",
+        credits: "9,000 AI credits",
         icon: Crown,
-        features: ["About 200 AI messages", "Added to the credits you have", "Credits don't expire"],
-        button: "Buy 2,000 credits",
+        features: ["About 45 to 90 small projects", "Added to the credits you have", "Credits don't expire"],
+        button: "Buy 9,000 credits",
     },
 ];
 
@@ -155,7 +155,7 @@ function Plan() {
 
                     <p className="mt-4 text-sm leading-6 text-slate-500 dark:text-slate-400">
                         Buy AI credits when you need them.
-                        Each AI message uses 10 credits.
+                        A question uses a few, a small change about 50, and a new project about 100 to 600.
                     </p>
                 </div>
                 {notice && (

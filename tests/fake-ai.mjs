@@ -4,7 +4,8 @@ import http from "node:http"
 const reply = (message) => ({
     id: "x", object: "chat.completion", created: 0, model: "fake",
     choices: [{ index: 0, finish_reason: message.tool_calls ? "tool_calls" : "stop", message: { role: "assistant", content: "", ...message } }],
-    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    // Worth 10 credits.
+    usage: { prompt_tokens: 5000, completion_tokens: 1000, total_tokens: 6000 },
 })
 const textOf = (message) => typeof message.content === "string" ? message.content : (message.content || []).map((part) => part.text || "").join("")
 // The IDs repeat in every reply, as they do with some real providers.
@@ -13,7 +14,7 @@ const callTools = (...calls) => reply({
 })
 
 const PLAN = {
-    summary: "A small counter", features: ["Counts clicks"], steps: ["Make the page", "Add the counter"],
+    summary: "A small counter", size: "small", features: ["Counts clicks"], steps: ["Make the page", "Add the counter"],
     decisions: [{ question: "Where is the count saved?", options: [{ name: "Browser", why: "Simple" }, { name: "Nowhere", why: "Simplest" }], suggested: "Something else" }],
 }
 const OVERVIEW = {
@@ -40,6 +41,14 @@ http.createServer(async (req, res) => {
         return send(200, callTools(["mark_answer", { result: answer.includes("adds one") ? "understood" : "not yet", feedback: "Look at count()." }]))
     }
     if (task === "hi") return send(401, { error: { message: "No auth credentials found", code: 401 } })
+    // A task that never ends. Each reply is worth 150 credits and makes one file.
+    if (task.startsWith("huge ")) {
+        const answer = callTools(["create_file", { parentId: task.split(" ")[1], name: `part-${results.length + 1}.js`, content: "1" }])
+        answer.usage = { prompt_tokens: 50000, completion_tokens: 20000, total_tokens: 70000 }
+        return send(200, answer)
+    }
+    // A cheap amount of text from a model that is expensive to run.
+    if (task === "expensive") return send(200, { ...reply({ content: "ok" }), usage: { prompt_tokens: 100, completion_tokens: 100, total_tokens: 200, cost: 0.05 } })
     if (task === "silent") return send(200, reply({ content: "" }))
     if (task === "long") {
         const retried = users.at(-1).startsWith("Your last reply was too long")

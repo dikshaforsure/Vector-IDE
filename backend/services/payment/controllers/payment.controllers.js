@@ -6,13 +6,13 @@ const Plans = {
     pro: {
         name: "Pro",
         amount: 29900,
-        credits: 500,
+        credits: 3000,
     },
 
     team: {
         name: "Team",
         amount: 79900,
-        credits: 2000,
+        credits: 9000,
     },
 }
 

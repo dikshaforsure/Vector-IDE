@@ -26,7 +26,8 @@ import mongoose from "mongoose";
     },
     credits:{
         type:Number,
-        default:100,
+        // Worth about 1 US dollar, see the AI service's utils/credits.js.
+        default:1000,
         min:0
     }
  },{

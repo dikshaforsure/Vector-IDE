@@ -34,7 +34,8 @@ test("the AI must plan first, and only the student can approve", async () => {
     assert.equal(plan.status, "proposed")
     assert.equal(plan.decisions[0].suggested, "Browser")
     assert.deepEqual(await tree(user, project), [])
-    assert.equal(await credits(user), 170)
+    assert.equal(plan.estimate.from, 50)
+    const before = await credits(user)
 
     const approve = (choices, who = user) => chat(who, project, { planId: plan._id, choices })
     assert.equal((await approve([])).status, 400)
@@ -49,8 +50,9 @@ test("the AI must plan first, and only the student can approve", async () => {
     assert.equal(twice.status, 409)
     assert.match(built.data, /event:step_done/)
     assert.ok(event(built.data, "done").repairId)
-    // The build is part of the plan's price.
-    assert.equal(await credits(user), 170)
+    // Three replies of 10 credits each, and nothing for the refused attempts.
+    assert.equal(await credits(user), before - 30)
+    assert.match(built.data, /This used 30 credits/)
     assert.deepEqual((await tree(user, project)).map((file) => file.name), ["PROJECT.md", "app.js", "index.html"])
 
     const saved = (await call(user, "GET", `/api/ai/chat/${project}`)).data
@@ -150,15 +152,56 @@ test("several edits of one file in one reply are all kept", async () => {
     assert.equal((await read(user, project, "a.js")).content, "ONE\nTWO\nTHREE\nFOUR")
 })
 
+test("bigger tasks cost more, up to a limit for each task", async () => {
+    const { user, project, root } = await setup(true, 2000)
+    await send(user, project, "talk")
+    assert.equal(await credits(user), 1990)
+    const { data } = await send(user, project, `huge ${root}`)
+    assert.match(data, /limit of 600 credits/)
+    assert.equal(event(data, "done").repairId, undefined)
+    assert.equal(await credits(user), 1390)
+    assert.equal((await tree(user, project)).filter((file) => file.name.startsWith("part-")).length, 4)
+    // At least twice what the AI provider charged: $0.05 is 50 credits.
+    await send(user, project, "expensive")
+    assert.equal(await credits(user), 1290)
+})
+
+test("a task stops when the credits run out, and the work is kept", async () => {
+    const { user, project, root } = await setup(true, 200)
+    const { data } = await send(user, project, `huge ${root}`)
+    assert.match(data, /used all your credits/)
+    assert.equal(await credits(user), 0)
+    assert.equal((await tree(user, project)).filter((file) => file.name.startsWith("part-")).length, 2)
+    assert.equal((await send(user, project, "talk")).status, 402)
+    assert.equal((await call(user, "POST", "/api/ai/viva", { projectId: project })).status, 402)
+})
+
+test("many tasks at once can't spend more than there is", async () => {
+    const { user, project, root } = await setup(true, 200)
+    const replies = await Promise.all([1, 2, 3, 4].map(() => send(user, project, `huge ${root}`)))
+    assert.ok(replies.every((reply) => reply.status === 402 || /used all your credits/.test(reply.data)))
+    assert.equal(await credits(user), 0)
+})
+
+test("a build needs enough credits for its estimate", async () => {
+    const { user, project } = await setup(false, 40)
+    const { plan } = event((await send(user, project, "plan a counter")).data, "plan")
+    const reply = await chat(user, project, { planId: plan._id, choices: [{ chosen: "Browser", reason: "because" }] })
+    assert.equal(reply.status, 402)
+    assert.match(reply.data.message, /at least 50 credits and you have 30/)
+    assert.equal(await credits(user), 30)
+})
+
 test("cut-off replies are retried, and empty ones are refunded", async () => {
     const { user, project } = await setup()
     const before = await credits(user)
     const { data } = await send(user, project, "long")
     assert.equal(event(data, "message").content, "Short answer")
     assert.doesNotMatch(data, /Half an ans/)
-    assert.equal(await credits(user), before - 10)
+    // Both replies had to be paid for.
+    assert.equal(await credits(user), before - 20)
     assert.match((await send(user, project, "silent")).data, /event:error[\s\S]*credits were returned/)
-    assert.equal(await credits(user), before - 10)
+    assert.equal(await credits(user), before - 20)
 })
 
 test("keys in a message never reach the AI or the saved chat", async () => {

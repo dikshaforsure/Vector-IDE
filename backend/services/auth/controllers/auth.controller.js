@@ -94,28 +94,42 @@ export const getSession = async (req, res) => {
 }
 
 // Internal: called by the AI service, never exposed by the gateway.
-export const deductCredits = async (req, res) => {
+export const getCredits = async (req, res) => {
+  try {
+    const { userId } = req.body
+    const user = typeof userId === "string" && await User.findById(userId, "credits").lean()
+    if (!user) {
+      return res.status(404).json({ message: "user not found" })
+    }
+    return res.status(200).json({ credits: user.credits })
+  } catch (error) {
+    return fail(res,"get credits",error)
+  }
+}
+
+// Internal: called by the AI service after each reply, never exposed by the gateway.
+// Takes at most what the user has left. One update, so charges at the same time can't overlap.
+export const chargeCredits = async (req, res) => {
   try {
     const { userId, amount } = req.body
     if (typeof userId !== "string" || !validAmount(amount)) {
       return res.status(400).json({ message: "userId and a positive amount are required" })
     }
-    const user = await User.findOneAndUpdate(
-      { _id: userId, credits: { $gte: amount } },
-      { $inc: { credits: -amount } },
-      { returnDocument: "after" }
+    const before = await User.findOneAndUpdate(
+      { _id: userId },
+      [{ $set: { credits: { $max: [0, { $subtract: ["$credits", amount] }] } } }],
+      { returnDocument: "before", updatePipeline: true }
     )
-
-    if (!user) {
-      return res.status(402).json({ message: "insufficient credits" })
+    if (!before) {
+      return res.status(404).json({ message: "user not found" })
     }
-    return res.status(200).json({ credits: user.credits })
+    return res.status(200).json({ charged: Math.min(before.credits, amount) })
   } catch (error) {
-    return fail(res,"deduct credits",error)
+    return fail(res,"charge credits",error)
   }
 }
 
-// Internal: called by the payment service, never exposed by the gateway.
+// Internal: called by the payment and AI services, never exposed by the gateway.
 export const addCredits = async (req, res) => {
   try {
     const { userId, credits } = req.body

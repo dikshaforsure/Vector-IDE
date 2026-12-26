@@ -68,7 +68,7 @@ function PlanCard({ plan, onBuild, busy }) {
                 >
                     <Hammer size={14} />Build this
                 </button>
-                <p className='text-xs text-zinc-400'>Building is included in the plan's price. To change the plan, write a message.</p>
+                <p className='text-xs text-zinc-400'>Usually {plan.estimate.from}–{plan.estimate.to} credits. You pay only for what the AI uses. To change the plan, write a message.</p>
             </>}
         </form>
     )

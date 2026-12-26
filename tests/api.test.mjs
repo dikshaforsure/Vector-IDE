@@ -31,7 +31,7 @@ test("rejects requests without a login", async () => {
 })
 
 test("does not expose internal routes or the terminal", async () => {
-    for (const url of ["/api/auth/user/add-credits", "/api/auth/login/%2e%2e/user/add-credits", "/api/auth//user/add-credits"]) {
+    for (const url of ["/api/auth/user/add-credits", "/api/auth/user/charge-credits", "/api/auth/user/credits", "/api/auth/login/%2e%2e/user/add-credits", "/api/auth//user/add-credits"]) {
         assert.equal((await call(alice, "POST", url, { userId: alice._id, credits: 999 })).status, 404, url)
     }
     assert.doesNotMatch(String((await call(null, "GET", "/socket.io/?EIO=4&transport=polling")).data), /"sid"/)
@@ -109,12 +109,12 @@ test("the file tree lists folders first", async () => {
     assert.deepEqual(tree.children.map((node) => node.name), ["zebra", "home.htm", "other.js"])
 })
 
-test("returns the credits when the AI fails", async () => {
+test("charges nothing when the AI fails", async () => {
     // tests/fake-ai.mjs refuses this message.
     const reply = await call(alice, "POST", "/api/ai/chat", { projectId: project, message: "hi" })
     assert.equal(reply.status, 200)
     assert.match(reply.data, /event:start/)
-    assert.match(reply.data, /credits were returned/)
+    assert.match(reply.data, /weren't charged/)
     assert.equal(await credits(alice), 15)
     // A second request reuses the connection, which once failed with an empty 400.
     assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, message: "hi" })).status, 200)
@@ -141,6 +141,7 @@ const runTask = async (request, projectId = project) => {
 const setCredits = (user, amount) => mongo("auth", `db.users.updateOne({_id:ObjectId("${user._id}")},{$set:{credits:${amount}}})`)
 
 test("continues a long AI task after the time limit and charges once", async () => {
+    setCredits(alice, 100)
     allowWriting(alice, project)
     const rounds = await runTask(`build ${root}`)
     assert.equal(rounds.length, 3)
@@ -148,18 +149,19 @@ test("continues a long AI task after the time limit and charges once", async () 
     assert.doesNotMatch(rounds[1] + rounds[2], /event:file_created/)
     assert.match(rounds[2], /All done/)
     assert.match(rounds[2], /event:done/)
-    assert.equal(await credits(alice), 5)
+    // Two replies arrived. The one that was interrupted is free.
+    assert.equal(await credits(alice), 80)
     // A finished or already continued task can't be used again for free answers.
     const used = /"runId":"(.+?)"/.exec(rounds[0])[1]
     assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, runId: used })).status, 409)
     assert.equal((await call(alice, "POST", "/api/ai/chat", { projectId: project, runId: { $ne: null } })).status, 409)
 })
 
-test("gives up on an AI that never answers and returns the credits", async () => {
+test("gives up on an AI that never answers and charges nothing", async () => {
     setCredits(alice, 15)
     const rounds = await runTask("stuck")
     assert.equal(rounds.length, 2)
-    assert.match(rounds[1], /credits were returned/)
+    assert.match(rounds[1], /weren't charged/)
     assert.equal(await credits(alice), 15)
 })
 

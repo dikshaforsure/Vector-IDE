@@ -109,6 +109,7 @@ function AiChat({ projectId, reloadTree, onBuilt }) {
         if (TOOL_META[type]) reloadTree()
         if (TOOL_META[type] || type === "step_done") add({ role: "tool", toolType: type, content: data.content })
         if (type === "plan") add({ role: "plan", plan: data.plan })
+        if (type === "notice") add({ role: "notice", content: data.content })
         if (type === "message") add({ role: "assistant", content: data.content })
         if (type === "error") add({ role: "assistant", content: data.message, error: true })
     }
@@ -169,7 +170,7 @@ function AiChat({ projectId, reloadTree, onBuilt }) {
                     : item))
                 onBuilt()
             }
-            // Each message costs credits, so show the new balance.
+            // The task used credits, so show the new balance.
             const user = await me()
             if (user) dispatch(setUserData(user))
         } catch (error) {
@@ -306,7 +307,7 @@ function AiChat({ projectId, reloadTree, onBuilt }) {
                         
                     </motion.button>
                 </div>
-                <p className='mt-2 text-[11px] text-zinc-400'>10 credits a message. Don't paste passwords or private keys.</p>
+                <p className='mt-2 text-[11px] text-zinc-400'>Small questions cost a few credits, bigger work costs more. Don't paste passwords or private keys.</p>
             </div>
         </div>
     )

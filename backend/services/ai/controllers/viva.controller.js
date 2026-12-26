@@ -4,13 +4,12 @@ import { fail } from "../../../shared/http/errors.js"
 import { hideSecrets, isSecretFile } from "../../../shared/security/secrets.js"
 import Plan from "../models/plan.model.js"
 import Viva from "../models/viva.model.js"
-import { refundCredits } from "../utils/credits.js"
+import { MIN_TASK, chargeCredits, priceOf } from "../utils/credits.js"
 import { refreshDocument } from "../utils/document.js"
 import { listFiles, projectFiles } from "../utils/fetchFileAPIs.js"
 import llm from "../utils/llm.js"
-import { pay, Refused } from "./ai.controller.js"
+import { Refused, requireCredits } from "./ai.controller.js"
 
-const COST = 10
 const QUESTIONS = 5
 const MAX_CODE = 40_000
 const MAX_ANSWER = 1500
@@ -45,10 +44,12 @@ const ask = async (name, schema, system, data) => {
         { tool_choice: { type: "function", function: { name } } })
     const signal = AbortSignal.timeout(50_000)
     let problem
+    let price = 0
     for (let attempt = 0; attempt < 2; attempt++) {
         const reply = await model.invoke([new SystemMessage(system), new HumanMessage(JSON.stringify(data))], { signal })
+        price += priceOf(reply)
         const parsed = schema.safeParse(reply.tool_calls?.[0]?.args)
-        if (parsed.success) return parsed.data
+        if (parsed.success) return { ...parsed.data, price }
         problem = parsed.error
     }
     throw new Error(`the model's answer had the wrong shape: ${problem.message.slice(0, 200)}`)
@@ -94,19 +95,18 @@ export const getViva = async (req, res) => {
 
 export const startViva = async (req, res) => {
     const { scope } = req
-    let paid = false
     try {
         const code = await readCode(scope)
         if (!code.length) throw new Refused(400, "Build something first. The viva asks about your own code.")
         const plans = await Plan.find({ ...scope, status: "approved" }).lean()
         const decisions = plans.flatMap((plan) => plan.decisions.map(({ question, chosen, reason }) => ({ question, chosen, reason })))
-        await pay(scope.userId, COST)
-        paid = true
-        const { questions } = await ask("ask_questions", questionSchema, ASK, { code, decisions })
+        await requireCredits(scope.userId, MIN_TASK)
+        const { questions, price } = await ask("ask_questions", questionSchema, ASK, { code, decisions })
         const viva = await Viva.create({ ...scope, questions })
+        // Charged once the questions exist. Marking the answers is included.
+        await chargeCredits(scope.userId, Math.max(1, Math.ceil(price)))
         return res.status(201).json(forStudent(viva))
     } catch (error) {
-        if (paid) await refundCredits({ userId: scope.userId, amount: COST })
         return refuse(res, "start viva", error)
     }
 }

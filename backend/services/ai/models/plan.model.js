@@ -6,6 +6,8 @@ const planSchema=new mongoose.Schema({
     userId:{ type:String, required:true },
     request:{ type:String, required:true },
     summary:{ type:String, required:true },
+    // The AI's guess of the work, used to estimate the credits.
+    size:String,
     features:[String],
     steps:[String],
     decisions:[{

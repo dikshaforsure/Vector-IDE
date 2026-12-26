@@ -105,8 +105,9 @@ function VivaPanel({ projectId, reloadTree }) {
                 className='flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-[13px] font-medium text-white hover:bg-sky-500 disabled:opacity-40'
             >
                 {busy === "start" && <Loader2 size={13} className='animate-spin' />}
-                {busy === "start" ? "Reading your code…" : viva ? "New questions (10 credits)" : "Start practice viva (10 credits)"}
+                {busy === "start" ? "Reading your code…" : viva ? "New questions" : "Start practice viva"}
             </button>
+            <p className='text-center text-xs text-zinc-400'>Usually 10–20 credits. Checking your answers is included.</p>
         </div>
     )
 }

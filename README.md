@@ -15,7 +15,7 @@ A browser IDE with an AI agent that writes your project and a live preview that 
 - **Editor** (Monaco, the editor in VS Code) with tabs, unsaved-change tracking and syntax highlighting
 - **Live preview** that compiles React, TypeScript and Tailwind in the browser and runs it in a sandboxed iframe
 - **Google login** (Firebase), with revocable server-side sessions
-- **Credits**, with one-time purchases through Stripe Checkout
+- **Credits** (1,000 are worth about $1), charged for the AI's real work: 1 for each 1,000 tokens read and 5 for each 1,000 written. Students see an estimate before a build. More can be bought through Stripe Checkout. Prices are in `backend/services/ai/utils/credits.js`
 - **Terminal** for local development only
 
 ## Architecture
@@ -56,7 +56,7 @@ You need Node 22, a MongoDB connection string and a Firebase project.
 - **Its tools reach one project.** The server checks every file ID. The AI can't delete folders, edit PROJECT.md or open `.env` files, and it can't run commands.
 - **Keys are hidden** from messages, files and errors before they are sent to the AI, saved in the chat or shared.
 - **Text from files, tools and previews is treated as data.** Prompt injection can't be ruled out completely, so the limits above hold even if the AI is fooled, and undo reverses its changes.
-- **Costs are limited** by credits, rate limits, a step limit for each task and a length limit for each reply. Failed tasks are refunded.
+- **Costs are limited** by credits, at most 600 for each task, rate limits, a step limit for each task and a length limit for each reply. Tasks that deliver nothing are refunded.
 - **Projects run in a sandboxed frame** without access to the visitor's session. Shared pages can't submit forms, open popups or send visitors to other sites, but their code can still make network requests, so visitors are told not to enter passwords. A link is hidden after five reports.
 
 ## Testing
