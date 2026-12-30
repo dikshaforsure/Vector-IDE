@@ -2,7 +2,11 @@
 
 A browser IDE with an AI agent that writes your project and a live preview that runs it.
 
-**Live:** https://vector-ide-vfzd.onrender.com (free hosting, so the first visit can take a minute or two)
+**Live:** https://vector-ide.amplify.app
+
+## Why
+
+AI coding tools are good at writing snippets, but building an application takes more: planning, writing, running, debugging and trying again. Vector-IDE brings those steps into one place. You describe what you want, an AI agent changes the project's files, and you see the result and keep going.
 
 ## Features
 
@@ -74,3 +78,20 @@ GitHub Actions runs them, plus lint and a package audit, on every push.
 ## Deploy
 
 See [DEPLOY.md](DEPLOY.md).
+
+## Roadmap
+
+- [ ] Show AI changes as a diff
+- [ ] Specialised agents for planning, testing and reviewing
+- [ ] Project templates and Git integration
+- [ ] One-click deployment of projects
+- [ ] An isolated terminal that is safe to offer publicly
+- [ ] Editing together in real time
+
+## Vision
+
+> What if your development environment didn't just help you write code, but could build the software with you?
+
+## Author
+
+**Diksha Anand**, Computer Engineering undergraduate · [@dikshaforsure](https://github.com/dikshaforsure)
